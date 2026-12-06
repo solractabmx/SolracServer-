@@ -20,11 +20,12 @@ class LocalHttpServer(
     override fun serve(session: IHTTPSession): Response = try {
         when {
             session.uri == "/login" && session.method == Method.POST -> handleLogin(session)
-            session.uri.startsWith("/download/") -> handleDownload(session)
-            session.uri == "/" -> if (isAuthenticated(session)) dashboard() else loginPage()
+            session.uri == "/download" -> handleDownload(session)
+            session.uri == "/" || session.uri == "/browse" ->
+                if (isAuthenticated(session)) dashboard(session) else loginPage()
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "No encontrado")
         }
-    } catch (error: Exception) {
+    } catch (_: Exception) {
         newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Error interno")
     }
 
@@ -33,69 +34,108 @@ class LocalHttpServer(
         session.parseBody(body)
         val form = decodeForm(body["postData"].orEmpty())
         if (form["password"] != password) return loginPage("Contraseña incorrecta")
-        return dashboard().apply {
+        return dashboard(session).apply {
             addHeader("Set-Cookie", "SOLRAC_SESSION=$sessionToken; HttpOnly; SameSite=Strict; Path=/")
         }
     }
 
     private fun handleDownload(session: IHTTPSession): Response {
         if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
-        val name = URLDecoder.decode(session.uri.removePrefix("/download/"), StandardCharsets.UTF_8.name())
-        if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\")) {
-            return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Nombre no válido")
+        val path = session.parameters["path"]?.firstOrNull().orEmpty()
+        val file = resolvePath(path)
+            ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Archivo no encontrado")
+        if (!file.isFile || !file.canRead()) {
+            return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "La ruta no es un archivo")
         }
-        val file = sharedDirectory.findFile(name)
-        if (file == null || !file.isFile || !file.canRead()) {
-            return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Archivo no encontrado")
-        }
+        val name = file.name ?: "archivo"
         val stream = contentResolver.openInputStream(file.uri)
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "No se pudo abrir el archivo")
         return newFixedLengthResponse(
             Response.Status.OK,
-            file.type ?: getMimeTypeForFile(file.name ?: name),
+            file.type ?: getMimeTypeForFile(name),
             stream,
             file.length()
         ).apply {
-            val safeName = (file.name ?: name).replace("\"", "")
+            val safeName = name.replace("\"", "").replace("\r", "").replace("\n", "")
             addHeader("Content-Disposition", "attachment; filename=\"$safeName\"")
+            addHeader("X-Content-Type-Options", "nosniff")
         }
+    }
+
+    private fun dashboard(session: IHTTPSession): Response {
+        val path = session.parameters["path"]?.firstOrNull().orEmpty()
+        val directory = resolvePath(path)
+        if (directory == null || !directory.isDirectory || !directory.canRead()) {
+            return htmlResponse("<h1>Carpeta no disponible</h1><p><a href=\"/\">Volver al inicio</a></p>")
+        }
+
+        val children = directory.listFiles().filter { it.canRead() }
+            .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { (it.name ?: "").lowercase() })
+
+        val rows = if (children.isEmpty()) {
+            "<p class=\"empty\">Esta carpeta está vacía.</p>"
+        } else children.joinToString("") { item ->
+            val name = item.name ?: "elemento"
+            val relativePath = listOf(path.trim('/'), name).filter { it.isNotBlank() }.joinToString("/")
+            val encodedPath = URLEncoder.encode(relativePath, StandardCharsets.UTF_8.name())
+            if (item.isDirectory) {
+                "<a class=\"item folder\" href=\"/browse?path=$encodedPath\"><span>📁</span><span>${escapeHtml(name)}</span><small>Carpeta</small></a>"
+            } else {
+                "<div class=\"item file\"><span>📄</span><span class=\"filename\">${escapeHtml(name)}</span><small>${formatSize(item.length())}</small><a class=\"download\" href=\"/download?path=$encodedPath\">Descargar</a></div>"
+            }
+        }
+
+        val parentPath = path.trim('/').split('/').dropLast(1).filter { it.isNotBlank() }.joinToString("/")
+        val parentLink = if (path.isBlank()) "" else {
+            val encodedParent = URLEncoder.encode(parentPath, StandardCharsets.UTF_8.name())
+            "<a class=\"back\" href=\"/browse?path=$encodedParent\">← Carpeta anterior</a>"
+        }
+        val rootName = sharedDirectory.name ?: "Carpeta compartida"
+        return htmlResponse(
+            """
+            <header><div class="brand">SolracServer</div><span class="secure">Acceso privado</span></header>
+            <h1>Explorador de archivos</h1>
+            <p class="location">📂 ${escapeHtml(rootName)}${if (path.isBlank()) "" else " / ${escapeHtml(path)}"}</p>
+            $parentLink
+            <section class="items">$rows</section>
+            <footer>${children.size} elemento(s) · Solo lectura por ahora</footer>
+            """.trimIndent()
+        )
+    }
+
+    private fun resolvePath(relativePath: String): DocumentFile? {
+        var current = sharedDirectory
+        if (relativePath.isBlank()) return current
+        val segments = relativePath.split('/')
+        for (segment in segments) {
+            if (segment.isBlank() || segment == "." || segment == ".." || segment.contains('\\')) return null
+            current = current.findFile(segment) ?: return null
+        }
+        return current
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
+        bytes < 1024L * 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 
     private fun isAuthenticated(session: IHTTPSession): Boolean =
         session.cookies.read("SOLRAC_SESSION") == sessionToken
 
-    private fun dashboard(): Response {
-        val files = sharedDirectory.listFiles()
-            .filter { it.isFile && it.canRead() }
-            .sortedBy { (it.name ?: "").lowercase() }
-        val rows = if (files.isEmpty()) {
-            "<p>Esta carpeta no contiene archivos accesibles.</p>"
-        } else files.joinToString("") { file ->
-            val name = file.name ?: "archivo"
-            val safe = escapeHtml(name)
-            val encoded = URLEncoder.encode(name, StandardCharsets.UTF_8.name()).replace("+", "%20")
-            "<li><a href=\"/download/$encoded\">$safe</a> · ${file.length()} bytes</li>"
-        }
-        return htmlResponse(
-            """
-            <h1>SolracServer</h1>
-            <p>Carpeta compartida: ${escapeHtml(sharedDirectory.name ?: "seleccionada")}</p>
-            <h2>Archivos</h2>
-            <ul>$rows</ul>
-            <p><small>Por ahora puedes consultar y descargar archivos de esta carpeta.</small></p>
-            """.trimIndent()
-        )
-    }
-
     private fun loginPage(message: String = ""): Response = htmlResponse(
         """
-        <h1>SolracServer</h1>
-        <p>Introduce la contraseña mostrada en la aplicación Android.</p>
-        <p class="error">${escapeHtml(message)}</p>
-        <form method="post" action="/login">
-            <input type="password" name="password" placeholder="Contraseña" required autofocus>
-            <button type="submit">Entrar</button>
-        </form>
+        <main class="login">
+            <div class="brand">SolracServer</div>
+            <h1>Iniciar sesión</h1>
+            <p>Introduce la contraseña mostrada en la aplicación Android.</p>
+            <p class="error">${escapeHtml(message)}</p>
+            <form method="post" action="/login">
+                <input type="password" name="password" placeholder="Contraseña" required autofocus>
+                <button type="submit">Entrar</button>
+            </form>
+        </main>
         """.trimIndent()
     )
 
@@ -104,12 +144,21 @@ class LocalHttpServer(
         """
         <!doctype html><html lang="es"><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta charset="utf-8"><title>SolracServer</title>
+        <meta charset="utf-8"><meta name="color-scheme" content="dark">
+        <title>SolracServer</title>
         <style>
-        body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 18px;background:#101827;color:#edf2f7}
-        a{color:#7dd3fc}input,button{font:inherit;padding:12px;border-radius:8px;margin:6px 0}
-        input{width:min(90%,360px)}button{cursor:pointer}.error{color:#fca5a5}
-        li{margin:12px 0;overflow-wrap:anywhere}
+        *{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:900px;margin:28px auto;padding:0 18px;background:#0b1220;color:#e5edf7}
+        header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #263449;padding-bottom:18px}
+        .brand{font-size:22px;font-weight:750;color:#7dd3fc}.secure{font-size:12px;color:#86efac;background:#123326;padding:6px 10px;border-radius:20px}
+        h1{font-size:25px;margin:28px 0 8px}.location{color:#9fb0c5;overflow-wrap:anywhere}
+        .items{display:grid;gap:10px;margin-top:20px}.item{display:flex;align-items:center;gap:12px;padding:14px;background:#172337;border:1px solid #263449;border-radius:12px;color:#e5edf7;text-decoration:none;min-width:0}
+        .folder{border-color:#31506d}.filename,.item span:nth-child(2){overflow-wrap:anywhere;flex:1}.item small{color:#9fb0c5;white-space:nowrap}
+        .download,button{background:#075985;color:white;text-decoration:none;border:0;border-radius:8px;padding:9px 12px;font:inherit}
+        .back{display:inline-block;margin-top:12px;color:#7dd3fc}.empty{color:#9fb0c5;padding:18px}
+        footer{margin-top:24px;color:#8293a9;font-size:13px}.login{max-width:420px;margin:12vh auto;background:#172337;padding:26px;border-radius:18px}
+        input{width:100%;padding:13px;border-radius:9px;border:1px solid #42536a;background:#0b1220;color:white;font:inherit;margin:10px 0}
+        button{width:100%;cursor:pointer}.error{color:#fca5a5;min-height:20px}
+        @media(max-width:520px){.item{flex-wrap:wrap}.item small{margin-left:auto}.download{margin-left:auto}}
         </style></head><body>$content</body></html>
         """.trimIndent()
     )
