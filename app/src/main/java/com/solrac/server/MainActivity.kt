@@ -359,7 +359,7 @@ class MainActivity : Activity() {
         }
         val password = (100000 + SecureRandom().nextInt(900000)).toString()
         try {
-            server = LocalHttpServer(8080, getSharedRoot(), contentResolver, password).also { it.start() }
+            server = LocalHttpServer(8080, getSharedRoot(), contentResolver, password, selectedFileUris.toList()).also { it.start() }
             refreshCurrentTab()
             addressText.text = "Dirección: http://${findLocalIpv4()}:8080"
             passwordText.text = "Contraseña: $password"
