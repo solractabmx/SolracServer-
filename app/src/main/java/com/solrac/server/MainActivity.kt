@@ -168,7 +168,7 @@ class MainActivity : Activity() {
         card {
             addView(label("Compartir archivos", 17f, ink, true))
             addView(label("Selecciona archivos individuales, genera enlaces públicos y controla cuándo dejan de estar disponibles.", 14f, muted, false))
-            addView(disabledButton("Compartir archivos · Próxima etapa"))
+            addView(label("Inicia el servidor y abre la dirección local desde otro dispositivo. El panel web privado ahora incluye un formulario para subir archivos a la carpeta compartida.", 14f, muted, false))
         }
     }
 
