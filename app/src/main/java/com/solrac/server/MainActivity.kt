@@ -1,6 +1,7 @@
 package com.solrac.server
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.ClipboardManager
 import android.content.ClipData
@@ -174,20 +175,34 @@ class MainActivity : Activity() {
     private fun showLinks() {
         sectionTitle("Enlaces compartidos")
         card {
-            addView(label("Enlaces de esta sesión", 18f, ink, true))
-            addView(label("Los enlaces son temporales: cambian al reiniciar el servidor. Por ahora funcionan dentro de tu red local.", 13f, muted, false))
-            val links = server?.getShareLinks().orEmpty()
-            if (server?.isAlive != true || links.isEmpty()) {
-                addView(label("Inicia el servidor con archivos seleccionados para generar enlaces.", 14f, muted, false))
+            addView(label("Administrar enlaces", 18f, ink, true))
+            addView(label("Copia un enlace para compartirlo en tu red local. Puedes revocar cualquier enlace cuando quieras.", 13f, muted, false))
+            val activeServer = server
+            val links = activeServer?.getShareLinks().orEmpty()
+            if (activeServer?.isAlive != true || links.isEmpty()) {
+                addView(label("No hay enlaces activos. Selecciona archivos e inicia el servidor.", 14f, muted, false))
             } else {
                 links.forEach { (token, name) ->
-                    addView(label(name, 14f, ink, true))
                     val url = "http://${findLocalIpv4()}:8080/share/$token"
-                    addView(label(url, 12f, muted, false))
-                    addView(actionButton("Copiar enlace") {
-                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Enlace SolracServer", url))
-                    })
+                    card {
+                        addView(label(name, 15f, ink, true))
+                        addView(label(url, 12f, muted, false))
+                        addView(actionButton("Copiar enlace") {
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Enlace SolracServer", url))
+                        })
+                        addView(actionButton("Revocar enlace") {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Revocar enlace")
+                                .setMessage("El enlace de $name dejará de funcionar inmediatamente. El archivo original no se eliminará.")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Revocar") { _, _ ->
+                                    activeServer.revokeShareLink(token)
+                                    refreshCurrentTab()
+                                }
+                                .show()
+                        })
+                    }
                 }
             }
         }
@@ -195,11 +210,28 @@ class MainActivity : Activity() {
 
     private fun showStats() {
         sectionTitle("Estadísticas")
+        val activeServer = server
+        val stats = activeServer?.getStatistics()
         card {
-            addView(label("Actividad del servidor", 18f, ink, true))
-            addView(label("Cuando activemos los enlaces públicos, aquí podrás consultar visitas, descargas, archivos más vistos y tráfico transferido.", 14f, muted, false))
-            addView(label("Las estadísticas todavía no están disponibles.", 13f, muted, false))
+            addView(label("Actividad de esta sesión", 18f, ink, true))
+            if (activeServer?.isAlive != true || stats == null) {
+                addView(label("Inicia el servidor para comenzar a registrar actividad.", 14f, muted, false))
+            } else {
+                addView(label("Visitas a enlaces: ${stats.views}", 17f, ink, true))
+                addView(label("Descargas iniciadas: ${stats.downloads}", 17f, ink, true))
+                addView(label("Datos transferidos: ${formatBytes(stats.bytesTransferred)}", 17f, ink, true))
+                addView(label("Enlaces activos: ${stats.activeLinks}", 17f, ink, true))
+                addView(label("Los contadores se reinician cuando detienes el servidor. El tráfico se estima usando el tamaño declarado del archivo.", 12f, muted, false))
+            }
+            addView(actionButton("Actualizar estadísticas") { refreshCurrentTab() })
         }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024L * 1024L -> String.format("%.1f KB", bytes / 1024.0)
+        bytes < 1024L * 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 
     private fun showSettings() {
