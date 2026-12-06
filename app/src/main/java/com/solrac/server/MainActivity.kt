@@ -2,6 +2,8 @@ package com.solrac.server
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.provider.OpenableColumns
 import android.graphics.Color
 import android.graphics.Typeface
@@ -160,9 +162,22 @@ class MainActivity : Activity() {
     private fun showLinks() {
         sectionTitle("Enlaces compartidos")
         card {
-            addView(label("Tus enlaces aparecerán aquí", 18f, ink, true))
-            addView(label("Cada archivo compartido tendrá su propio enlace, contador de visitas y opción para revocar el acceso o quitarlo del servidor.", 14f, muted, false))
-            addView(label("Todavía no hay enlaces públicos registrados.", 13f, muted, false))
+            addView(label("Enlaces de esta sesión", 18f, ink, true))
+            addView(label("Los enlaces son temporales: cambian al reiniciar el servidor. Por ahora funcionan dentro de tu red local.", 13f, muted, false))
+            val links = server?.getShareLinks().orEmpty()
+            if (server?.isAlive != true || links.isEmpty()) {
+                addView(label("Inicia el servidor con archivos seleccionados para generar enlaces.", 14f, muted, false))
+            } else {
+                links.forEach { (token, name) ->
+                    addView(label(name, 14f, ink, true))
+                    val url = "http://${findLocalIpv4()}:8080/share/$token"
+                    addView(label(url, 12f, muted, false))
+                    addView(actionButton("Copiar enlace") {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Enlace SolracServer", url))
+                    })
+                }
+            }
         }
     }
 
