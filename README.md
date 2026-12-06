@@ -1,30 +1,33 @@
 # SolracServer
 
-Servidor de archivos y sitio web local para Android, desarrollado principalmente en Kotlin.
+Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
-## Versión 0.5.0
+## Versión 0.6.0
 
 - Interfaz con cinco secciones: Sitio, Archivos, Enlaces, Estadísticas y Ajustes.
-- Barra de navegación inferior.
-- Selector de carpetas Android con permiso persistente.
-- Selector de múltiples archivos individuales mediante el selector oficial de Android.
-- Guarda las URI seleccionadas para conservar la selección al cerrar y volver a abrir la app.
-- Inicio y detención del servidor local desde la sección Sitio.
-- Explorador web con navegación por subcarpetas y descarga de archivos de la carpeta compartida.
+- Selector de carpetas y selector múltiple de archivos de Android.
+- Permisos persistentes para los archivos seleccionados.
+- Servidor HTTP local con contraseña de acceso al panel.
+- Explorador web con navegación por subcarpetas y descarga de archivos.
+- Generación de enlaces individuales con identificadores UUID aleatorios para los archivos seleccionados.
+- Enlaces individuales descargables sin iniciar sesión; el acceso se concede únicamente a quien tenga el identificador.
+- Sección Enlaces de la app muestra los enlaces activos y permite copiarlos.
+- El panel web muestra los enlaces individuales y métricas básicas de descargas y bytes transferidos.
 
-## Funciones en desarrollo
+## Limitaciones actuales
 
-- Publicar un sitio HTML5 desde una carpeta seleccionada.
-- Crear enlaces individuales de descarga y revocarlos.
-- Carga de archivos desde el navegador.
-- Eliminar y administrar archivos con confirmación.
-- Estadísticas persistentes de visitas, descargas y tráfico.
-- Ajustes funcionales de idioma, tema y opciones técnicas.
-- Integración de túneles remotos (Cloudflare Tunnel u otro proveedor).
+- Los enlaces se generan al iniciar el servidor y dejan de funcionar al detenerlo o reiniciarlo.
+- Los enlaces son URLs de red local; todavía no son públicos desde Internet.
+- No hay revocación individual ni persistencia de enlaces después de reiniciar.
+- No hay carga desde navegador ni eliminación de archivos.
+- Las métricas viven en memoria y se reinician al detener el servidor.
+- La sección Sitio todavía no publica una web HTML5.
+- Cloudflare Tunnel y proveedores alternativos todavía no están integrados.
+- La sección Ajustes todavía no aplica cambios de idioma o tema.
 
 ## Compilar y probar
 
-Abre el repositorio en CodeAssist o Android Studio, sincroniza Gradle y compila. En la pestaña Archivos, prueba **Seleccionar archivos**, elige varios documentos y comprueba que la selección se conserva al cerrar y abrir la app.
+Abre el repositorio en CodeAssist o Android Studio, sincroniza Gradle y compila. Selecciona algunos archivos individuales, inicia el servidor y abre la sección **Enlaces**. Copia un enlace y ábrelo desde otro dispositivo conectado a la misma red Wi-Fi. Comprueba que descarga el archivo.
 
 - Paquete: `com.solrac.server`
 - SDK mínimo: Android 7.0 (API 24)
@@ -34,4 +37,4 @@ Abre el repositorio en CodeAssist o Android Studio, sincroniza Gradle y compila.
 
 ## Seguridad
 
-El servidor actual utiliza HTTP sin cifrado y está pensado para redes locales de confianza. No publiques el puerto directamente en Internet. El selector de archivos ya guarda referencias persistentes, pero todavía no crea enlaces públicos individuales. La exposición remota se habilitará solo después de incorporar autenticación, revocación de enlaces y controles de acceso.
+El servidor usa HTTP sin cifrado y está pensado únicamente para redes locales de confianza. Los enlaces individuales son secretos tipo bearer: cualquier persona que obtenga uno puede descargar el archivo mientras el servidor siga activo. No publiques el puerto 8080 ni habilites un túnel público todavía. Antes de publicar en Internet añadiremos HTTPS, expiración/revocación, controles de abuso y autenticación adecuada.
