@@ -2,12 +2,16 @@ package com.solrac.server
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
@@ -18,60 +22,232 @@ import java.security.SecureRandom
 class MainActivity : Activity() {
     private var server: LocalHttpServer? = null
     private var selectedTreeUri: Uri? = null
-    private lateinit var statusText: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var serverStatus: TextView
     private lateinit var addressText: TextView
     private lateinit var passwordText: TextView
     private lateinit var folderText: TextView
-    private lateinit var toggleButton: Button
+    private lateinit var startButton: Button
+    private lateinit var navButtons: List<TextView>
+    private var currentTab = TAB_SITE
+
+    private val yellow = Color.rgb(255, 245, 0)
+    private val orange = Color.rgb(255, 87, 24)
+    private val ink = Color.rgb(25, 25, 25)
+    private val muted = Color.rgb(95, 86, 40)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedTreeUri = getPreferences(MODE_PRIVATE).getString(KEY_TREE_URI, null)?.let(Uri::parse)
+        buildApp()
+        showTab(TAB_SITE)
+    }
 
-        val layout = LinearLayout(this).apply {
+    private fun buildApp() {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
-            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(yellow)
         }
-        val title = TextView(this).apply { text = "SolracServer"; textSize = 28f }
-        statusText = TextView(this).apply {
-            text = "Servidor detenido"; textSize = 18f
-            setPadding(0, 32, 0, 24)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(12))
         }
-        folderText = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, 8, 0, 16)
+        header.addView(label("SOLRACSERVER", 13f, ink, true))
+        header.addView(label("Tu servidor, bajo control.", 25f, ink, true).apply {
+            setPadding(0, dp(5), 0, dp(3))
+        })
+        header.addView(label("Publica tu sitio y comparte tus archivos.", 14f, muted, false))
+        root.addView(header)
+
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(18))
         }
-        val chooseFolderButton = Button(this).apply {
-            text = "Seleccionar carpeta compartida"
-            setOnClickListener { chooseFolder() }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(ink)
+            setPadding(dp(3), dp(8), dp(3), dp(8))
         }
-        addressText = TextView(this).apply {
-            text = "Dirección: —"; textSize = 16f
-            setPadding(0, 8, 0, 8)
+        val names = listOf("Sitio", "Archivos", "Enlaces", "Estadísticas", "Ajustes")
+        val icons = listOf("⌂", "▤", "↗", "▥", "⚙")
+        navButtons = names.mapIndexed { index, name ->
+            TextView(this).apply {
+                text = "${icons[index]}\n$name"
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(3), dp(5), dp(3), dp(5))
+                setOnClickListener { showTab(index) }
+                nav.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
         }
-        passwordText = TextView(this).apply {
-            text = "Contraseña: —"; textSize = 16f
-            setPadding(0, 8, 0, 24)
+        root.addView(nav)
+        setContentView(root)
+    }
+
+    private fun showTab(tab: Int) {
+        currentTab = tab
+        navButtons.forEachIndexed { index, view ->
+            view.setTextColor(if (index == tab) yellow else Color.WHITE)
+            view.setTypeface(null, if (index == tab) Typeface.BOLD else Typeface.NORMAL)
         }
-        toggleButton = Button(this).apply {
-            text = "Iniciar servidor"
-            setOnClickListener { toggleServer() }
+        content.removeAllViews()
+        when (tab) {
+            TAB_SITE -> showSite()
+            TAB_FILES -> showFiles()
+            TAB_LINKS -> showLinks()
+            TAB_STATS -> showStats()
+            TAB_SETTINGS -> showSettings()
         }
-        val info = TextView(this).apply {
-            text = "Elige una carpeta con el selector de Android. Los dispositivos autorizados podrán ver y descargar sus archivos desde la misma red Wi-Fi."
-            textSize = 14f
-            setPadding(0, 28, 0, 0)
+    }
+
+    private fun showSite() {
+        sectionTitle("Sitio web")
+        card {
+            addView(label("PUBLICACIÓN WEB", 12f, orange, true))
+            addView(label("Tu página web, alojada desde tu teléfono.", 19f, ink, true))
+            addView(label("Prepara un sitio HTML5 y después publícalo mediante Cloudflare Tunnel u otro proveedor compatible.", 14f, muted, false))
+            addView(actionButton("Seleccionar carpeta del sitio") { chooseFolder() })
+            addView(label("Estado: publicación pública todavía no configurada.", 13f, muted, false))
         }
-        listOf(title, statusText, folderText, chooseFolderButton, addressText, passwordText, toggleButton, info)
-            .forEach { layout.addView(it) }
-        setContentView(layout)
-        updateFolderLabel()
+        card {
+            addView(label("Servidor local", 17f, ink, true))
+            addView(serverStatusView())
+            addView(addressView())
+            addView(passwordView())
+            addView(startServerButton())
+        }
+        note("El túnel público se integrará después de preparar la publicación segura. No abras el puerto 8080 directamente a Internet.")
+    }
+
+    private fun showFiles() {
+        sectionTitle("Archivos")
+        card {
+            addView(label("CARPETA COMPARTIDA", 12f, orange, true))
+            addView(folderView())
+            addView(actionButton("Elegir carpeta desde Android") { chooseFolder() })
+            addView(label("Los archivos de esta carpeta se podrán administrar desde aquí.", 13f, muted, false))
+        }
+        card {
+            addView(label("Compartir archivos", 17f, ink, true))
+            addView(label("Selecciona archivos individuales, genera enlaces públicos y controla cuándo dejan de estar disponibles.", 14f, muted, false))
+            addView(disabledButton("Compartir archivos · Próxima etapa"))
+        }
+    }
+
+    private fun showLinks() {
+        sectionTitle("Enlaces compartidos")
+        card {
+            addView(label("Tus enlaces aparecerán aquí", 18f, ink, true))
+            addView(label("Cada archivo compartido tendrá su propio enlace, contador de visitas y opción para revocar el acceso o quitarlo del servidor.", 14f, muted, false))
+            addView(label("Todavía no hay enlaces públicos registrados.", 13f, muted, false))
+        }
+    }
+
+    private fun showStats() {
+        sectionTitle("Estadísticas")
+        card {
+            addView(label("Actividad del servidor", 18f, ink, true))
+            addView(label("Cuando activemos los enlaces públicos, aquí podrás consultar visitas, descargas, archivos más vistos y tráfico transferido.", 14f, muted, false))
+            addView(label("Las estadísticas todavía no están disponibles.", 13f, muted, false))
+        }
+    }
+
+    private fun showSettings() {
+        sectionTitle("Ajustes")
+        card {
+            addView(label("Personalización", 18f, ink, true))
+            addView(label("Idioma", 13f, muted, true))
+            addView(disabledButton("Español · Más idiomas próximamente"))
+            addView(label("Tema", 13f, muted, true))
+            addView(disabledButton("Amarillo y naranja · Temas próximamente"))
+        }
+        card {
+            addView(label("Opciones técnicas", 18f, ink, true))
+            addView(label("Puerto local: 8080", 14f, muted, false))
+            addView(label("Servidor: NanoHTTPD", 14f, muted, false))
+            addView(label("Proveedor de túnel: aún no configurado", 14f, muted, false))
+        }
+    }
+
+    private fun sectionTitle(title: String) {
+        content.addView(label(title, 24f, ink, true).apply {
+            setPadding(dp(3), dp(10), 0, dp(12))
+        })
+    }
+
+    private fun card(block: LinearLayout.() -> Unit) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(16), dp(17), dp(16))
+            setBackgroundColor(Color.WHITE)
+            block()
+        }
+        val params = LinearLayout.LayoutParams(-1, -2)
+        params.bottomMargin = dp(13)
+        content.addView(panel, params)
+    }
+
+    private fun label(textValue: String, size: Float, color: Int, bold: Boolean): TextView =
+        TextView(this).apply {
+            text = textValue
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(7))
+        }
+
+    private fun actionButton(textValue: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = textValue
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(orange)
+            setOnClickListener { action() }
+        }
+
+    private fun disabledButton(textValue: String): Button =
+        Button(this).apply {
+            text = textValue
+            isAllCaps = false
+            isEnabled = false
+        }
+
+    private fun serverStatusView(): TextView {
+        serverStatus = label(if (server?.isAlive == true) "● Servidor activo" else "○ Servidor detenido", 14f, ink, true)
+        return serverStatus
+    }
+
+    private fun addressView(): TextView {
+        addressText = label("Dirección: —", 13f, muted, false)
+        return addressText
+    }
+
+    private fun passwordView(): TextView {
+        passwordText = label("Contraseña: —", 13f, muted, false)
+        return passwordText
+    }
+
+    private fun folderView(): TextView {
+        folderText = label("Carpeta: ${getSharedRoot().name ?: "Documents privado"}", 14f, ink, true)
+        return folderText
+    }
+
+    private fun startServerButton(): Button {
+        startButton = actionButton(if (server?.isAlive == true) "Detener servidor" else "Iniciar servidor") {
+            toggleServer()
+        }
+        return startButton
     }
 
     private fun chooseFolder() {
         if (server?.isAlive == true) {
-            statusText.text = "Detén el servidor antes de cambiar la carpeta"
+            statusServerMessage("Detén el servidor antes de cambiar la carpeta.")
             return
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -93,17 +269,13 @@ class MainActivity : Activity() {
             contentResolver.takePersistableUriPermission(uri, flags)
             selectedTreeUri = uri
             getPreferences(MODE_PRIVATE).edit().putString(KEY_TREE_URI, uri.toString()).apply()
-            updateFolderLabel()
-            statusText.text = "Carpeta compartida seleccionada"
+            refreshCurrentTab()
         } catch (error: Exception) {
-            statusText.text = "No se pudo guardar el acceso: ${error.message ?: "error"}"
+            statusServerMessage("No se pudo guardar el acceso: ${error.message ?: "error"}")
         }
     }
 
-    private fun updateFolderLabel() {
-        val root = selectedTreeUri?.let { DocumentFile.fromTreeUri(this, it) }
-        folderText.text = "Carpeta: ${root?.name ?: "Documents privado de SolracServer"}"
-    }
+    private fun refreshCurrentTab() = showTab(currentTab)
 
     private fun getSharedRoot(): DocumentFile {
         val tree = selectedTreeUri?.let { DocumentFile.fromTreeUri(this, it) }
@@ -117,23 +289,24 @@ class MainActivity : Activity() {
         if (server?.isAlive == true) {
             server?.stop()
             server = null
-            statusText.text = "Servidor detenido"
-            addressText.text = "Dirección: —"
-            passwordText.text = "Contraseña: —"
-            toggleButton.text = "Iniciar servidor"
+            refreshCurrentTab()
             return
         }
         val password = (100000 + SecureRandom().nextInt(900000)).toString()
         try {
             server = LocalHttpServer(8080, getSharedRoot(), contentResolver, password).also { it.start() }
-            statusText.text = "Servidor activo · Puerto 8080"
+            refreshCurrentTab()
             addressText.text = "Dirección: http://${findLocalIpv4()}:8080"
             passwordText.text = "Contraseña: $password"
-            toggleButton.text = "Detener servidor"
         } catch (error: Exception) {
             server = null
-            statusText.text = "No se pudo iniciar: ${error.message ?: "error desconocido"}"
+            statusServerMessage("No se pudo iniciar: ${error.message ?: "error desconocido"}")
+            refreshCurrentTab()
         }
+    }
+
+    private fun statusServerMessage(message: String) {
+        if (::serverStatus.isInitialized) serverStatus.text = message
     }
 
     private fun findLocalIpv4(): String = try {
@@ -144,6 +317,8 @@ class MainActivity : Activity() {
             ?.hostAddress ?: "127.0.0.1"
     } catch (_: Exception) { "127.0.0.1" }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     override fun onDestroy() {
         server?.stop()
         server = null
@@ -153,5 +328,10 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_FOLDER = 4102
         private const val KEY_TREE_URI = "shared_tree_uri"
+        private const val TAB_SITE = 0
+        private const val TAB_FILES = 1
+        private const val TAB_LINKS = 2
+        private const val TAB_STATS = 3
+        private const val TAB_SETTINGS = 4
     }
 }
