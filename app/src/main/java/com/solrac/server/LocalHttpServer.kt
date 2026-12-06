@@ -12,6 +12,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+data class ShareStatistics(
+    val views: Long,
+    val downloads: Long,
+    val bytesTransferred: Long,
+    val activeLinks: Int
+)
+
 class LocalHttpServer(
     port: Int,
     private val sharedDirectory: DocumentFile,
@@ -32,7 +39,16 @@ class LocalHttpServer(
 
     fun getShareLinks(): List<Pair<String, String>> = shareTokens.entries.map { entry ->
         entry.key to displayName(entry.value)
-    }
+    }.sortedBy { it.second.lowercase() }
+
+    fun revokeShareLink(token: String): Boolean = shareTokens.remove(token) != null
+
+    fun getStatistics(): ShareStatistics = ShareStatistics(
+        views = shareViews.get(),
+        downloads = shareDownloads.get(),
+        bytesTransferred = downloadBytes.get(),
+        activeLinks = shareTokens.size
+    )
 
     override fun serve(session: IHTTPSession): Response = try {
         when {
