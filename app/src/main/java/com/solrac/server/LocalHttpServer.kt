@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import fi.iki.elonen.NanoHTTPD
 import java.net.URLDecoder
+import java.io.File
+import java.io.FileInputStream
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -53,6 +55,7 @@ class LocalHttpServer(
     override fun serve(session: IHTTPSession): Response = try {
         when {
             session.uri == "/login" && session.method == Method.POST -> handleLogin(session)
+            session.uri == "/upload" && session.method == Method.POST -> handleUpload(session)
             session.uri.startsWith("/share/") -> handlePublicShare(session)
             session.uri == "/download" -> handleDownload(session)
             session.uri == "/" || session.uri == "/browse" ->
@@ -73,6 +76,34 @@ class LocalHttpServer(
         }
     }
 
+    private fun handleUpload(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para subir archivos")
+        val tempFiles = HashMap<String, String>()
+        return try {
+            session.parseBody(tempFiles)
+            val tempPath = tempFiles["file"] ?: return htmlResponse("<h1>No se recibió ningún archivo</h1>")
+            val originalName = session.parameters["filename"]?.firstOrNull() ?: File(tempPath).name
+            val safeName = originalName.substringAfterLast("/").replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(120).ifBlank { "archivo_subido" }
+            val mime = getMimeTypeForFile(safeName).ifBlank { "application/octet-stream" }
+            val target = createUniqueFile(safeName, mime) ?: return htmlResponse("<h1>No se pudo guardar. Comprueba permisos de escritura.</h1>")
+            val output = contentResolver.openOutputStream(target.uri, "w")
+            if (output == null) { target.delete(); return htmlResponse("<h1>No se pudo escribir el archivo</h1>") }
+            output.use { out -> FileInputStream(tempPath).use { input -> input.copyTo(out) } }
+            htmlResponse("<h1>Archivo recibido</h1><p>" + escapeHtml(target.name ?: safeName) + "</p><p><a href=\"/\">Volver al explorador</a></p>")
+        } finally { tempFiles.values.forEach { runCatching { File(it).delete() } } }
+    }
+
+    private fun createUniqueFile(requestedName: String, mime: String): DocumentFile? {
+        var candidate = requestedName
+        var suffix = 1
+        while (sharedDirectory.findFile(candidate) != null && suffix < 1000) {
+            val dot = requestedName.lastIndexOf(".")
+            candidate = if (dot > 0) requestedName.substring(0, dot) + " (" + suffix + ")" + requestedName.substring(dot) else requestedName + " (" + suffix + ")"
+            suffix++
+        }
+        if (sharedDirectory.findFile(candidate) != null) return null
+        return sharedDirectory.createFile(mime, candidate)
+    }
     private fun handlePublicShare(session: IHTTPSession): Response {
         val token = session.uri.removePrefix("/share/").substringBefore("/")
         val uri = shareTokens[token]
@@ -152,6 +183,11 @@ class LocalHttpServer(
             """
             <header><div class="brand">SolracServer</div><span class="secure">Acceso privado</span></header>
             <h1>Explorador de archivos</h1>
+            <form class="upload" method="post" action="/upload" enctype="multipart/form-data">
+              <label for="file">Subir archivo desde este dispositivo</label>
+              <input id="file" type="file" name="file" required>
+              <button type="submit">Subir archivo</button>
+            </form>
             <p class="location">📂 ${escapeHtml(sharedDirectory.name ?: "Carpeta compartida")}${if (path.isBlank()) "" else " / ${escapeHtml(path)}"}</p>
             $parentLink<section class="items">$rows</section>
             <h2>Enlaces individuales</h2><section class="items">$sharedLinks</section>
@@ -216,6 +252,7 @@ class LocalHttpServer(
         .back{display:inline-block;margin-top:12px;color:#7dd3fc}.empty{color:#9fb0c5;padding:18px}.stats{display:flex;gap:10px;flex-wrap:wrap}.stats b{background:#172337;padding:12px;border-radius:9px}
         footer{margin-top:24px;color:#8293a9;font-size:13px}.login{max-width:420px;margin:12vh auto;background:#172337;padding:26px;border-radius:18px}
         input{width:100%;padding:13px;border-radius:9px;border:1px solid #42536a;background:#0b1220;color:white;font:inherit;margin:10px 0}
+        .upload{margin:18px 0;padding:16px;background:#172337;border:1px solid #263449;border-radius:12px}.upload label{display:block;font-weight:650}
         button{width:100%;cursor:pointer}.error{color:#fca5a5;min-height:20px}
         </style></head><body>$content</body></html>
         """.trimIndent()
