@@ -2,6 +2,7 @@ package com.solrac.server
 
 import android.app.Activity
 import android.content.Intent
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -22,6 +23,7 @@ import java.security.SecureRandom
 class MainActivity : Activity() {
     private var server: LocalHttpServer? = null
     private var selectedTreeUri: Uri? = null
+    private val selectedFileUris = mutableListOf<Uri>()
     private lateinit var content: LinearLayout
     private lateinit var serverStatus: TextView
     private lateinit var addressText: TextView
@@ -39,6 +41,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedTreeUri = getPreferences(MODE_PRIVATE).getString(KEY_TREE_URI, null)?.let(Uri::parse)
+        selectedFileUris.addAll(getPreferences(MODE_PRIVATE).getStringSet(KEY_FILE_URIS, emptySet()).orEmpty().mapNotNull {
+            runCatching { Uri.parse(it) }.getOrNull()
+        })
         buildApp()
         showTab(TAB_SITE)
     }
@@ -131,7 +136,19 @@ class MainActivity : Activity() {
             addView(label("CARPETA COMPARTIDA", 12f, orange, true))
             addView(folderView())
             addView(actionButton("Elegir carpeta desde Android") { chooseFolder() })
-            addView(label("Los archivos de esta carpeta se podrán administrar desde aquí.", 13f, muted, false))
+            addView(label("También puedes añadir archivos individuales para compartirlos por separado.", 13f, muted, false))
+            addView(actionButton("Seleccionar archivos") { chooseFiles() })
+            addView(label("Archivos seleccionados: ${selectedFileUris.size}", 15f, ink, true))
+            selectedFileUris.forEach { uri ->
+                addView(label("• ${displayName(uri)}", 13f, muted, false))
+            }
+            if (selectedFileUris.isNotEmpty()) {
+                addView(actionButton("Limpiar selección") {
+                    selectedFileUris.clear()
+                    persistSelectedFiles()
+                    refreshCurrentTab()
+                })
+            }
         }
         card {
             addView(label("Compartir archivos", 17f, ink, true))
@@ -261,8 +278,26 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_FOLDER || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQUEST_FILES) {
+            val picked = linkedSetOf<Uri>()
+            data.clipData?.let { clip ->
+                for (index in 0 until clip.itemCount) picked.add(clip.getItemAt(index).uri)
+            }
+            data.data?.let { picked.add(it) }
+            picked.forEach { uri ->
+                try {
+                    val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                    if (uri !in selectedFileUris) selectedFileUris.add(uri)
+                } catch (_: Exception) { }
+            }
+            persistSelectedFiles()
+            refreshCurrentTab()
+            return
+        }
+        if (requestCode != REQUEST_FOLDER) return
+        val uri = data.data ?: return
         val flags = (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) or
             (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         try {
@@ -276,6 +311,36 @@ class MainActivity : Activity() {
     }
 
     private fun refreshCurrentTab() = showTab(currentTab)
+
+    private fun chooseFiles() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_FILES)
+    }
+
+    private fun persistSelectedFiles() {
+        getPreferences(MODE_PRIVATE).edit()
+            .putStringSet(KEY_FILE_URIS, selectedFileUris.map { it.toString() }.toSet())
+            .apply()
+    }
+
+    private fun displayName(uri: Uri): String {
+        var name = uri.lastPathSegment ?: "Archivo"
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) name = cursor.getString(index) ?: name
+                }
+            }
+        }
+        return name
+    }
 
     private fun getSharedRoot(): DocumentFile {
         val tree = selectedTreeUri?.let { DocumentFile.fromTreeUri(this, it) }
@@ -327,7 +392,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_FOLDER = 4102
+        private const val REQUEST_FILES = 4103
         private const val KEY_TREE_URI = "shared_tree_uri"
+        private const val KEY_FILE_URIS = "selected_file_uris"
         private const val TAB_SITE = 0
         private const val TAB_FILES = 1
         private const val TAB_LINKS = 2
