@@ -22,7 +22,6 @@ class LocalHttpServer(
 
     private val sessionToken = UUID.randomUUID().toString()
     private val shareTokens = ConcurrentHashMap<String, Uri>()
-    private val shareViews = AtomicLong(0)
     private val shareDownloads = AtomicLong(0)
     private val downloadBytes = AtomicLong(0)
 
@@ -64,7 +63,6 @@ class LocalHttpServer(
         val name = displayName(uri)
         val stream = contentResolver.openInputStream(uri)
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Archivo no disponible")
-        shareViews.incrementAndGet()
         val mime = contentResolver.getType(uri) ?: getMimeTypeForFile(name)
         val length = runCatching {
             contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -73,7 +71,12 @@ class LocalHttpServer(
         }.getOrDefault(-1L)
         shareDownloads.incrementAndGet()
         if (length > 0) downloadBytes.addAndGet(length)
-        return newFixedLengthResponse(Response.Status.OK, mime, stream, length).apply {
+        val response = if (length >= 0) {
+            newFixedLengthResponse(Response.Status.OK, mime, stream, length)
+        } else {
+            newChunkedResponse(Response.Status.OK, mime, stream)
+        }
+        return response.apply {
             val safeName = name.replace("\"", "").replace("\r", "").replace("\n", "")
             addHeader("Content-Disposition", "attachment; filename=\"$safeName\"")
             addHeader("X-Content-Type-Options", "nosniff")
