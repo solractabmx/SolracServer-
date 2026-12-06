@@ -17,6 +17,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.documentfile.provider.DocumentFile
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -51,9 +54,15 @@ class MainActivity : Activity() {
     }
 
     private fun buildApp() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(yellow)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(0, systemBars.top, 0, systemBars.bottom)
+            insets
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -129,7 +138,10 @@ class MainActivity : Activity() {
             addView(passwordView())
             addView(startServerButton())
         }
-        note("El túnel público se integrará después de preparar la publicación segura. No abras el puerto 8080 directamente a Internet.")
+        card {
+            addView(label("Seguridad", 16f, ink, true))
+            addView(label("El túnel público se integrará después de preparar la publicación segura. No abras el puerto 8080 directamente a Internet.", 13f, muted, false))
+        }
     }
 
     private fun showFiles() {
