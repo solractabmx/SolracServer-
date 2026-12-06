@@ -30,6 +30,10 @@ class LocalHttpServer(
         selectedFiles.forEach { uri -> shareTokens[UUID.randomUUID().toString()] = uri }
     }
 
+    fun getShareLinks(): List<Pair<String, String>> = shareTokens.entries.map { entry ->
+        entry.key to displayName(entry.value)
+    }
+
     override fun serve(session: IHTTPSession): Response = try {
         when {
             session.uri == "/login" && session.method == Method.POST -> handleLogin(session)
