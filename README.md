@@ -2,33 +2,37 @@
 
 Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
-## Versión 0.6.2
+## Versión 0.6.3
 
 - Interfaz con cinco secciones: Sitio, Archivos, Enlaces, Estadísticas y Ajustes.
 - Selector de carpetas y selector múltiple de archivos de Android.
-- Permisos persistentes para archivos seleccionados.
 - Servidor HTTP local con contraseña para el panel privado.
 - Explorador web con navegación por subcarpetas y descarga de archivos.
-- Enlaces individuales con identificadores aleatorios para archivos seleccionados.
-- Sección Enlaces: muestra enlaces activos, permite copiarlos y revocarlos individualmente.
-- Revocar un enlace invalida su URL inmediatamente sin borrar el archivo original.
-- Sección Estadísticas: muestra visitas a enlaces, descargas iniciadas, bytes estimados transferidos y enlaces activos.
-- Botón para actualizar las estadísticas manualmente.
+- Carga de archivos desde el panel web mediante formulario multipart autenticado.
+- Los archivos se guardan en la carpeta compartida seleccionada; si no permite escritura, la carga informa el error.
+- Evita sobrescribir archivos: genera un nombre alternativo cuando ya existe uno igual.
+- Enlaces individuales con identificadores aleatorios, copia y revocación.
+- Estadísticas de sesión: visitas, descargas iniciadas, bytes estimados y enlaces activos.
 
 ## Limitaciones actuales
 
+- La carga desde navegador está implementada para un archivo por envío y todavía no tiene barra de progreso.
 - Los enlaces se generan al iniciar el servidor y dejan de funcionar al detenerlo o reiniciarlo.
 - Los enlaces solo funcionan dentro de la red local; todavía no son públicos desde Internet.
-- Las estadísticas son de la sesión actual y se reinician al detener el servidor.
-- Los bytes transferidos se estiman con el tamaño declarado del archivo; no son una medición exacta del tráfico completado.
-- No hay carga desde navegador ni eliminación de archivos.
+- Las estadísticas se reinician al detener el servidor.
 - La sección Sitio todavía no publica una web HTML5.
 - Cloudflare Tunnel y proveedores alternativos todavía no están integrados.
-- La sección Ajustes todavía no aplica cambios de idioma o tema.
+- Los ajustes de idioma y tema todavía no son funcionales.
 
-## Compilar y probar
+## Probar la carga
 
-Abre el repositorio en CodeAssist o Android Studio, sincroniza Gradle y compila. Selecciona archivos individuales, inicia el servidor, abre **Enlaces**, copia una URL y ábrela desde otro dispositivo en la misma Wi-Fi. Comprueba que la descarga funciona, revoca el enlace y confirma que deja de estar disponible. En **Estadísticas**, actualiza los contadores después de probar una descarga.
+1. Abre el proyecto en CodeAssist o Android Studio, sincroniza Gradle y compila.
+2. Inicia SolracServer y anota la dirección local y el PIN.
+3. Desde otro dispositivo conectado a la misma Wi-Fi, abre la dirección local e inicia sesión.
+4. Usa el formulario **Subir archivo** del panel web.
+5. Comprueba que el archivo aparezca en el explorador.
+
+La carpeta compartida debe permitir escritura. Si Android concedió acceso de solo lectura, selecciona otra carpeta con permiso de escritura.
 
 - Paquete: `com.solrac.server`
 - SDK mínimo: Android 7.0 (API 24)
@@ -38,4 +42,4 @@ Abre el repositorio en CodeAssist o Android Studio, sincroniza Gradle y compila.
 
 ## Seguridad
 
-El servidor usa HTTP sin cifrado y está pensado únicamente para redes locales de confianza. Los enlaces individuales son secretos tipo bearer: cualquier persona que obtenga uno puede descargar el archivo mientras siga activo. No publiques el puerto 8080 ni habilites un túnel público todavía. Antes de publicar en Internet añadiremos HTTPS, expiración, autenticación adecuada y controles de abuso.
+El servidor usa HTTP sin cifrado y está pensado únicamente para redes locales de confianza. No publiques el puerto 8080 ni habilites un túnel público todavía. La carga de archivos está protegida por la sesión del panel, pero antes de exponerla a Internet se deben añadir HTTPS, límites de tamaño, protección contra abuso y autenticación reforzada.
