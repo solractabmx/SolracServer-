@@ -1,18 +1,19 @@
 # SolracServer
 
-Servidor HTTP local para Android, desarrollado principalmente en Kotlin.
+Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
-## Primera versión (0.1.0)
+## Versión 0.2.0
 
-- Inicia y detiene un servidor HTTP en el puerto 8080.
-- Muestra la dirección local y una contraseña temporal de seis dígitos.
-- Permite entrar desde otro dispositivo conectado a la misma red Wi-Fi.
-- Muestra y permite descargar archivos de la carpeta privada Documents de la aplicación.
-- No requiere permisos amplios de almacenamiento.
+- Servidor HTTP local en el puerto 8080.
+- Contraseña temporal de seis dígitos para entrar al panel.
+- Selector de carpetas del sistema Android (Storage Access Framework).
+- Guarda el permiso de lectura de la carpeta seleccionada para reutilizarlo después de cerrar la app.
+- Lista y permite descargar archivos de la carpeta seleccionada.
+- Si no eliges una carpeta, utiliza Documents privado de SolracServer.
 
-## Compilar
+## Compilar y probar
 
-Abre el repositorio como proyecto Android en Android Studio o CodeAssist y sincroniza Gradle.
+Abre el repositorio en CodeAssist o Android Studio y sincroniza Gradle. Instala la nueva versión, pulsa **Seleccionar carpeta compartida**, concede acceso a una carpeta de prueba y después inicia el servidor. Desde otro dispositivo en la misma Wi-Fi abre la dirección mostrada e introduce la contraseña.
 
 - Paquete: `com.solrac.server`
 - SDK mínimo: Android 7.0 (API 24)
@@ -20,13 +21,6 @@ Abre el repositorio como proyecto Android en Android Studio o CodeAssist y sincr
 - Lenguaje: Kotlin
 - Servidor HTTP: NanoHTTPD
 
-## Uso
+## Seguridad
 
-1. Instala y abre la aplicación.
-2. Pulsa **Iniciar servidor**.
-3. Desde otro dispositivo en la misma Wi-Fi, abre la dirección mostrada.
-4. Introduce la contraseña temporal que aparece en la aplicación.
-
-La primera versión comparte únicamente la carpeta privada de documentos de SolracServer. La carga de archivos, selección de carpetas mediante el selector del sistema, ejecución en segundo plano y acceso remoto seguro se implementarán en siguientes etapas.
-
-**Importante:** esta versión usa HTTP sin cifrado y está pensada únicamente para una red local de confianza. No la expongas directamente a Internet.
+Esta versión utiliza HTTP sin cifrado y está pensada para redes locales de confianza. No publiques el puerto directamente en Internet. El acceso remoto mediante Cloudflare Tunnel u otro túnel se agregará en una fase posterior, con autenticación y controles adicionales.
