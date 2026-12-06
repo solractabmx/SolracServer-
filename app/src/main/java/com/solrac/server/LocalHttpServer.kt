@@ -22,6 +22,7 @@ class LocalHttpServer(
 
     private val sessionToken = UUID.randomUUID().toString()
     private val shareTokens = ConcurrentHashMap<String, Uri>()
+    private val shareViews = AtomicLong(0)
     private val shareDownloads = AtomicLong(0)
     private val downloadBytes = AtomicLong(0)
 
@@ -60,6 +61,7 @@ class LocalHttpServer(
         val token = session.uri.removePrefix("/share/").substringBefore("/")
         val uri = shareTokens[token]
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Enlace no disponible")
+        shareViews.incrementAndGet()
         val name = displayName(uri)
         val stream = contentResolver.openInputStream(uri)
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Archivo no disponible")
