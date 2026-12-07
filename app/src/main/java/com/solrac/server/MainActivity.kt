@@ -154,7 +154,7 @@ class MainActivity : Activity() {
             addView(label("Túnel ngrok", 17f, ink, true))
             addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, true))
             val publicUrl = ServerForegroundService.activeTunnelUrl
-            addView(label(publicUrl ?: "La URL pública aparecerá aquí cuando Cloudflare conecte.", 13f, if (publicUrl != null) ink else muted, publicUrl != null))
+            addView(label(publicUrl ?: "La URL pública aparecerá aquí cuando ngrok conecte.", 13f, if (publicUrl != null) ink else muted, publicUrl != null))
             if (publicUrl != null) {
                 addView(actionButton("Copiar URL pública") {
                     val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
