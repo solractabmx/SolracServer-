@@ -144,9 +144,9 @@ class MainActivity : Activity() {
         card {
             addView(label("PUBLICACIÓN WEB", 12f, orange, true))
             addView(label("Tu página web, alojada desde tu teléfono.", 19f, ink, true))
-            addView(label("Prepara un sitio HTML5 y después publícalo mediante Cloudflare Tunnel u otro proveedor compatible.", 14f, muted, false))
+            addView(label("El servidor y sus archivos ahora pueden publicarse temporalmente por HTTPS mediante Cloudflare Quick Tunnel.", 14f, muted, false))
             addView(actionButton("Seleccionar carpeta del sitio") { chooseFolder() })
-            addView(label("Estado: publicación pública todavía no configurada.", 13f, muted, false))
+            addView(label("La dirección pública se genera al iniciar el servidor y se detiene al apagarlo.", 13f, muted, false))
         }
         card {
             addView(label("Cloudflare Quick Tunnel", 17f, ink, true))
