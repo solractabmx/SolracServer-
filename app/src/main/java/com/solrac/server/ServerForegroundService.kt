@@ -26,6 +26,8 @@ class ServerForegroundService : Service() {
                 tunnelManager = null
                 activeTunnelStatus = "Detenido"
                 activeTunnelUrl = null
+                activeAddress = null
+                activePassword = null
                 activeServer?.stop()
                 activeServer = null
                 publishTunnelState()
@@ -35,6 +37,7 @@ class ServerForegroundService : Service() {
             }
             ACTION_START -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS) ?: "Servidor local · puerto 8080"
+                activeAddress = address
                 startForeground(NOTIFICATION_ID, buildNotification(address))
                 if (tunnelManager == null) {
                     tunnelManager = CloudflareTunnelManager(this) { status, url ->
@@ -115,6 +118,8 @@ class ServerForegroundService : Service() {
         activeServer = null
         activeTunnelStatus = "Detenido"
         activeTunnelUrl = null
+        activeAddress = null
+        activePassword = null
         super.onDestroy()
     }
 
@@ -136,5 +141,11 @@ class ServerForegroundService : Service() {
 
         @Volatile
         var activeTunnelUrl: String? = null
+
+        @Volatile
+        var activeAddress: String? = null
+
+        @Volatile
+        var activePassword: String? = null
     }
 }
