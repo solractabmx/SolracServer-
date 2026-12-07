@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var navButtons: List<TextView>
     private var currentTab = TAB_SITE
+    private var pendingServerStart = false
 
     private val yellow = Color.rgb(255, 245, 0)
     private val orange = Color.rgb(255, 87, 24)
@@ -48,10 +49,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
-        }
         server = ServerForegroundService.activeServer
         selectedTreeUri = getPreferences(MODE_PRIVATE).getString(KEY_TREE_URI, null)?.let(Uri::parse)
         selectedFileUris.addAll(getPreferences(MODE_PRIVATE).getStringSet(KEY_FILE_URIS, emptySet()).orEmpty().mapNotNull {
@@ -161,14 +158,38 @@ class MainActivity : Activity() {
             addView(label("También puedes añadir archivos individuales para compartirlos por separado.", 13f, muted, false))
             addView(actionButton("Seleccionar archivos") { chooseFiles() })
             addView(label("Archivos seleccionados: ${selectedFileUris.size}", 15f, ink, true))
-            selectedFileUris.forEach { uri ->
-                addView(label("• ${displayName(uri)}", 13f, muted, false))
+            if (server?.isAlive == true && selectedFileUris.isNotEmpty()) {
+                addView(label("Para modificar esta lista, primero detén el servidor. Los enlaces de la sesión actual permanecerán activos hasta detenerlo.", 12f, muted, false))
+            }
+            selectedFileUris.toList().forEach { uri ->
+                val fileRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                fileRow.addView(
+                    label("• ${displayName(uri)}", 13f, muted, false),
+                    LinearLayout.LayoutParams(0, -2, 1f)
+                )
+                fileRow.addView(actionButton("Quitar") {
+                    if (server?.isAlive == true) {
+                        statusServerMessage("Detén el servidor antes de modificar los archivos seleccionados.")
+                    } else {
+                        selectedFileUris.remove(uri)
+                        persistSelectedFiles()
+                        refreshCurrentTab()
+                    }
+                })
+                addView(fileRow)
             }
             if (selectedFileUris.isNotEmpty()) {
                 addView(actionButton("Limpiar selección") {
-                    selectedFileUris.clear()
-                    persistSelectedFiles()
-                    refreshCurrentTab()
+                    if (server?.isAlive == true) {
+                        statusServerMessage("Detén el servidor antes de limpiar la selección.")
+                    } else {
+                        selectedFileUris.clear()
+                        persistSelectedFiles()
+                        refreshCurrentTab()
+                    }
                 })
             }
         }
@@ -417,6 +438,17 @@ class MainActivity : Activity() {
     }
 
     private fun toggleServer() {
+        if (server?.isAlive != true &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingServerStart = true
+            statusServerMessage("Necesitas permitir las notificaciones para mostrar el estado permanente del servidor.")
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_NOTIFICATIONS
+            )
+            return
+        }
         if (server?.isAlive == true) {
             startService(Intent(this, ServerForegroundService::class.java).setAction(ServerForegroundService.ACTION_STOP))
             server = null
@@ -445,6 +477,31 @@ class MainActivity : Activity() {
             stopService(Intent(this, ServerForegroundService::class.java))
             statusServerMessage("No se pudo iniciar: ${error.message ?: "error desconocido"}")
             refreshCurrentTab()
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad Android compatibility")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_NOTIFICATIONS) return
+
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted && pendingServerStart) {
+            pendingServerStart = false
+            toggleServer()
+        } else if (!granted) {
+            pendingServerStart = false
+            statusServerMessage("Notificaciones desactivadas. Activa el permiso para ver el servidor en línea.")
+            AlertDialog.Builder(this)
+                .setTitle("Permiso de notificaciones")
+                .setMessage("Android necesita este permiso para mostrar la notificación permanente de SolracServer. Puedes activarlo en los ajustes de la aplicación y después iniciar el servidor.")
+                .setPositiveButton("Entendido", null)
+                .show()
         }
     }
 
