@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
@@ -92,10 +93,12 @@ tasks.named("preBuild").configure {
 
 // CodeAssist and some Android build frontends do not always propagate preBuild
 // ordering to Kotlin compilation. Make the generated SDK an explicit prerequisite.
-tasks.configureEach {
-    if (name.startsWith("compile") && (name.endsWith("Kotlin") || name.endsWith("JavaWithJavac"))) {
-        dependsOn(prepareNgrokSdk)
-    }
+tasks.withType<KotlinCompile>().configureEach {
+    dependsOn(prepareNgrokSdk)
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    dependsOn(prepareNgrokSdk)
 }
 
 dependencies {
