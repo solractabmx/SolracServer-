@@ -56,6 +56,9 @@ class LocalHttpServer(
         when {
             session.uri == "/login" && session.method == Method.POST -> handleLogin(session)
             session.uri == "/upload" && session.method == Method.POST -> handleUpload(session)
+            session.uri == "/mkdir" && session.method == Method.POST -> handleCreateFolder(session)
+            session.uri == "/rename" && session.method == Method.POST -> handleRename(session)
+            session.uri == "/delete" && session.method == Method.POST -> handleDelete(session)
             session.uri.startsWith("/share/") -> handlePublicShare(session)
             session.uri == "/download" -> handleDownload(session)
             session.uri == "/" || session.uri == "/browse" ->
@@ -91,6 +94,62 @@ class LocalHttpServer(
             output.use { out -> FileInputStream(tempPath).use { input -> input.copyTo(out) } }
             htmlResponse("<h1>Archivo recibido</h1><p>" + escapeHtml(target.name ?: safeName) + "</p><p><a href=\"/\">Volver al explorador</a></p>")
         } finally { tempFiles.values.forEach { runCatching { File(it).delete() } } }
+    }
+
+    private fun readPostForm(session: IHTTPSession): Map<String, String> {
+        val body = HashMap<String, String>()
+        session.parseBody(body)
+        return decodeForm(body["postData"].orEmpty())
+    }
+
+    private fun safeEntryName(raw: String): String =
+        raw.substringAfterLast("/").substringAfterLast("\\").replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100).trim('.')
+
+    private fun actionResult(message: String, path: String): Response {
+        val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.name())
+        return htmlResponse("<h1>" + escapeHtml(message) + "</h1><p><a href=\"/browse?path=" + encoded + "\">Volver al explorador</a></p>")
+    }
+
+    private fun handleCreateFolder(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
+        val form = readPostForm(session)
+        val path = form["path"].orEmpty()
+        val name = safeEntryName(form["name"].orEmpty())
+        val parent = resolvePath(path) ?: return actionResult("Carpeta de destino no encontrada", "")
+        if (!parent.isDirectory || name.isBlank() || name == "." || name == "..") return actionResult("Nombre o ubicación no válidos", path)
+        if (parent.findFile(name) != null) return actionResult("Ya existe un elemento con ese nombre", path)
+        val created = parent.createDirectory(name)
+        return actionResult(if (created != null) "Carpeta creada" else "No se pudo crear la carpeta. Revisa los permisos.", path)
+    }
+
+    private fun handleRename(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
+        val form = readPostForm(session)
+        val oldPath = form["path"].orEmpty()
+        val newName = safeEntryName(form["name"].orEmpty())
+        val parts = oldPath.split('/').filter { it.isNotBlank() }
+        val oldName = parts.lastOrNull() ?: return actionResult("Ruta no válida", "")
+        val parentPath = parts.dropLast(1).joinToString("/")
+        val parent = resolvePath(parentPath) ?: return actionResult("Carpeta de origen no encontrada", parentPath)
+        val item = parent.findFile(oldName) ?: return actionResult("Elemento no encontrado", parentPath)
+        if (newName.isBlank() || newName == "." || newName == "..") return actionResult("Nombre nuevo no válido", parentPath)
+        if (newName != oldName && parent.findFile(newName) != null) return actionResult("Ya existe otro elemento con ese nombre", parentPath)
+        val renamed = item.renameTo(newName)
+        return actionResult(if (renamed) "Elemento renombrado" else "No se pudo renombrar. Comprueba permisos.", parentPath)
+    }
+
+    private fun handleDelete(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
+        val form = readPostForm(session)
+        val targetPath = form["path"].orEmpty()
+        val parts = targetPath.split('/').filter { it.isNotBlank() }
+        val name = parts.lastOrNull() ?: return actionResult("Ruta no válida", "")
+        val parentPath = parts.dropLast(1).joinToString("/")
+        val parent = resolvePath(parentPath) ?: return actionResult("Carpeta de origen no encontrada", parentPath)
+        val item = parent.findFile(name) ?: return actionResult("Elemento no encontrado", parentPath)
+        if (item.isDirectory && item.listFiles().isNotEmpty()) return actionResult("La carpeta no está vacía. Elimina primero su contenido.", parentPath)
+        val deleted = item.delete()
+        return actionResult(if (deleted) "Elemento eliminado" else "No se pudo eliminar. Comprueba permisos.", parentPath)
     }
 
     private fun createUniqueFile(requestedName: String, mime: String): DocumentFile? {
@@ -163,12 +222,13 @@ class LocalHttpServer(
             val name = item.name ?: "elemento"
             val relativePath = listOf(path.trim('/'), name).filter { it.isNotBlank() }.joinToString("/")
             val encodedPath = URLEncoder.encode(relativePath, StandardCharsets.UTF_8.name())
-            if (item.isDirectory) {
-                "<a class=\"item folder\" href=\"/browse?path=$encodedPath\">📁 <span>${escapeHtml(name)}</span><small>Carpeta</small></a>"
-            } else {
-                "<div class=\"item file\">📄 <span class=\"filename\">${escapeHtml(name)}</span><small>${formatSize(item.length())}</small><a class=\"download\" href=\"/download?path=$encodedPath\">Descargar</a></div>"
-            }
+            val kind = if (item.isDirectory) "Carpeta" else formatSize(item.length())
+            val openLink = if (item.isDirectory) "<a class=\"download\" href=\"/browse?path=$encodedPath\">Abrir</a>" else "<a class=\"download\" href=\"/download?path=$encodedPath\">Descargar</a>"
+            val renameForm = "<form class=\"inline-action\" method=\"post\" action=\"/rename\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><input name=\"name\" placeholder=\"Nuevo nombre\" maxlength=\"100\" required><button type=\"submit\">Renombrar</button></form>"
+            val deleteForm = if (item.isDirectory && item.listFiles().isNotEmpty()) "<span class=\"hint\">Vacía para eliminar</span>" else "<form class=\"inline-action\" method=\"post\" action=\"/delete\" onsubmit=\"return confirm(\'¿Eliminar este elemento?\')\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><button class=\"danger\" type=\"submit\">Eliminar</button></form>"
+            "<div class=\"item\"><span>" + (if (item.isDirectory) "📁 " else "📄 ") + escapeHtml(name) + "</span><small>" + kind + "</small>" + openLink + renameForm + deleteForm + "</div>"
         }
+        val createFolderForm = "<form class=\"upload\" method=\"post\" action=\"/mkdir\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(path) + "\"><label for=\"folderName\">Crear carpeta en esta ubicación</label><input id=\"folderName\" name=\"name\" maxlength=\"100\" placeholder=\"Nombre de la carpeta\" required><button type=\"submit\">Crear carpeta</button></form>"
         val parentPath = path.trim('/').split('/').dropLast(1).filter { it.isNotBlank() }.joinToString("/")
         val parentLink = if (path.isBlank()) "" else {
             val encodedParent = URLEncoder.encode(parentPath, StandardCharsets.UTF_8.name())
@@ -189,7 +249,9 @@ class LocalHttpServer(
               <button type="submit">Subir archivo</button>
             </form>
             <p class="location">📂 ${escapeHtml(sharedDirectory.name ?: "Carpeta compartida")}${if (path.isBlank()) "" else " / ${escapeHtml(path)}"}</p>
-            $parentLink<section class="items">$rows</section>
+            $parentLink
+            $createFolderForm
+            <section class="items">$rows</section>
             <h2>Enlaces individuales</h2><section class="items">$sharedLinks</section>
             <h2>Actividad de enlaces</h2>$stats
             <footer>${children.size} elemento(s) · Enlaces aleatorios activos durante esta sesión del servidor.</footer>
@@ -254,6 +316,8 @@ class LocalHttpServer(
         input{width:100%;padding:13px;border-radius:9px;border:1px solid #42536a;background:#0b1220;color:white;font:inherit;margin:10px 0}
         .upload{margin:18px 0;padding:16px;background:#172337;border:1px solid #263449;border-radius:12px}.upload label{display:block;font-weight:650}
         button{width:100%;cursor:pointer}.error{color:#fca5a5;min-height:20px}
+        .inline-action{display:flex;gap:5px;align-items:center;max-width:240px}.inline-action input{min-width:70px;margin:0;padding:8px;font-size:12px}.inline-action button{width:auto;padding:8px;font-size:12px;white-space:nowrap}
+        .danger{background:#991b1b}.hint{font-size:11px;color:#fbbf24;max-width:100px}.item{flex-wrap:wrap}
         </style></head><body>$content</body></html>
         """.trimIndent()
     )
