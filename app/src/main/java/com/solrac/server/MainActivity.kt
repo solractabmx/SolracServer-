@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.os.Build
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.provider.OpenableColumns
@@ -23,6 +26,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -41,6 +45,14 @@ class MainActivity : Activity() {
     private lateinit var navButtons: List<TextView>
     private var currentTab = TAB_SITE
     private var pendingServerStart = false
+    private var tunnelReceiverRegistered = false
+
+    private val tunnelReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            server = ServerForegroundService.activeServer
+            if (currentTab == TAB_SITE || currentTab == TAB_LINKS) refreshCurrentTab()
+        }
+    }
 
     private val yellow = Color.rgb(255, 245, 0)
     private val orange = Color.rgb(255, 87, 24)
@@ -137,6 +149,19 @@ class MainActivity : Activity() {
             addView(label("Estado: publicación pública todavía no configurada.", 13f, muted, false))
         }
         card {
+            addView(label("Cloudflare Quick Tunnel", 17f, ink, true))
+            addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, true))
+            val publicUrl = ServerForegroundService.activeTunnelUrl
+            addView(label(publicUrl ?: "La URL pública aparecerá aquí cuando Cloudflare conecte.", 13f, if (publicUrl != null) ink else muted, publicUrl != null))
+            if (publicUrl != null) {
+                addView(actionButton("Copiar URL pública") {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("URL pública SolracServer", publicUrl))
+                })
+            }
+            addView(label("La primera conexión descarga y verifica el ejecutable oficial de Cloudflare. Puede tardar según tu conexión.", 12f, muted, false))
+        }
+        card {
             addView(label("Servidor local", 17f, ink, true))
             addView(serverStatusView())
             addView(addressView())
@@ -145,7 +170,7 @@ class MainActivity : Activity() {
         }
         card {
             addView(label("Seguridad", 16f, ink, true))
-            addView(label("El túnel público se integrará después de preparar la publicación segura. No abras el puerto 8080 directamente a Internet.", 13f, muted, false))
+            addView(label("El Quick Tunnel publica temporalmente el servidor mediante HTTPS. Cualquiera que tenga la URL podrá abrir el panel; los enlaces compartidos seguirán sujetos a sus tokens.", 13f, muted, false))
         }
     }
 
@@ -204,14 +229,15 @@ class MainActivity : Activity() {
         sectionTitle("Enlaces compartidos")
         card {
             addView(label("Administrar enlaces", 18f, ink, true))
-            addView(label("Copia un enlace para compartirlo en tu red local. Puedes revocar cualquier enlace cuando quieras.", 13f, muted, false))
+            addView(label("Los enlaces usan la URL pública de Cloudflare cuando el túnel está conectado; de lo contrario usan tu dirección local. Puedes revocar cualquier enlace.", 13f, muted, false))
             val activeServer = server
             val links = activeServer?.getShareLinks().orEmpty()
             if (activeServer?.isAlive != true || links.isEmpty()) {
                 addView(label("No hay enlaces activos. Selecciona archivos e inicia el servidor.", 14f, muted, false))
             } else {
                 links.forEach { (token, name) ->
-                    val url = "http://${findLocalIpv4()}:8080/share/$token"
+                    val baseUrl = ServerForegroundService.activeTunnelUrl ?: "http://${findLocalIpv4()}:8080"
+                    val url = "$baseUrl/share/$token"
                     card {
                         addView(label(name, 15f, ink, true))
                         addView(label(url, 12f, muted, false))
@@ -275,7 +301,9 @@ class MainActivity : Activity() {
             addView(label("Opciones técnicas", 18f, ink, true))
             addView(label("Puerto local: 8080", 14f, muted, false))
             addView(label("Servidor: NanoHTTPD", 14f, muted, false))
-            addView(label("Proveedor de túnel: aún no configurado", 14f, muted, false))
+            addView(label("Proveedor de túnel: Cloudflare Quick Tunnel", 14f, muted, false))
+            addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, false))
+            addView(label("La URL trycloudflare.com es temporal y cambia al crear un nuevo túnel.", 12f, muted, false))
         }
     }
 
@@ -522,7 +550,24 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         server = ServerForegroundService.activeServer
-        if (::serverStatus.isInitialized && currentTab == TAB_SITE) refreshCurrentTab()
+        if (!tunnelReceiverRegistered) {
+            val filter = IntentFilter(ServerForegroundService.ACTION_TUNNEL_UPDATE)
+            if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.registerReceiver(this, tunnelReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(tunnelReceiver, filter)
+            }
+            tunnelReceiverRegistered = true
+        }
+        if (::serverStatus.isInitialized && (currentTab == TAB_SITE || currentTab == TAB_LINKS)) refreshCurrentTab()
+    }
+
+    override fun onPause() {
+        if (tunnelReceiverRegistered) {
+            unregisterReceiver(tunnelReceiver)
+            tunnelReceiverRegistered = false
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {
