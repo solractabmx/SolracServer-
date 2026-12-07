@@ -7,8 +7,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val cloudflaredVersion = "2026.12.0"
-val generatedCloudflaredDir = layout.buildDirectory.dir("generated/cloudflared/jniLibs")
+val ngrokSdkVersion = "1.2.0-SNAPSHOT"
+val ngrokGeneratedDir = layout.buildDirectory.dir("generated/ngrok")
+val ngrokNativeDir = ngrokGeneratedDir.map { it.dir("jniLibs") }
+val ngrokJarFile = ngrokGeneratedDir.map { it.file("ngrok-java-$ngrokSdkVersion.jar") }
 
 android {
     namespace = "com.solrac.server"
@@ -18,11 +20,11 @@ android {
         applicationId = "com.solrac.server"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.6.9"
+        versionCode = 16
+        versionName = "0.7.0"
     }
 
-    sourceSets.getByName("main").jniLibs.srcDir(generatedCloudflaredDir)
+    sourceSets.getByName("main").jniLibs.srcDir(ngrokNativeDir)
 
     packaging {
         jniLibs {
@@ -33,48 +35,36 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions { jvmTarget = "17" }
 }
 
-val prepareCloudflared by tasks.registering {
-    val outputDirectory = generatedCloudflaredDir
+val prepareNgrokSdk by tasks.registering {
+    val outputDirectory = ngrokGeneratedDir
     outputs.dir(outputDirectory)
 
     doLast {
-        val assets = listOf(
-            Triple(
-                "arm64-v8a",
-                "cloudflared-linux-arm64",
-                "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373"
-            ),
-            Triple(
-                "armeabi-v7a",
-                "cloudflared-linux-arm",
-                "df03c66aee487f6b4e51329ae170eb1179ccfd967bf0bca9e992966bc36a04a0"
-            )
-        )
-
         val root = outputDirectory.get().asFile
-        assets.forEach { (abi, asset, expectedHash) ->
-            val destination = File(root, "$abi/libcloudflared.so")
-            if (destination.exists() && destination.length() > 0L) {
-                destination.delete()
-            }
-            destination.parentFile?.mkdirs()
+        val nativeDirectory = File(root, "jniLibs/arm64-v8a")
+        nativeDirectory.mkdirs()
+        root.mkdirs()
 
-            val downloadUrl = "https://github.com/cloudflare/cloudflared/releases/download/$cloudflaredVersion/$asset"
+        fun downloadVerified(name: String, destination: File) {
+            val base = "https://github.com/solractabmx/SolracServer-/releases/download/ngrok-android-native-v1/"
             val temp = File(destination.parentFile, "${destination.name}.download")
-            URL(downloadUrl).openConnection().apply {
+            URL(base + name).openConnection().apply {
                 connectTimeout = 20000
                 readTimeout = 120000
+                setRequestProperty("User-Agent", "SolracServer-Android")
             }.getInputStream().use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
             }
-
+            val expected = URL(base + "$name.sha256").openConnection().getInputStream()
+                .bufferedReader().use { it.readText().trim().substringBefore(" ") }
             val digest = MessageDigest.getInstance("SHA-256")
-            val actualHash = temp.inputStream().use { input ->
+            val actual = temp.inputStream().use { input ->
                 val buffer = ByteArray(32 * 1024)
                 while (true) {
                     val count = input.read(buffer)
@@ -83,47 +73,26 @@ val prepareCloudflared by tasks.registering {
                 }
                 digest.digest().joinToString("") { "%02x".format(it) }
             }
-            check(actualHash.equals(expectedHash, ignoreCase = true)) {
-                "SHA-256 no válido para $asset. Se canceló la preparación de Cloudflare."
+            check(actual.equals(expected, ignoreCase = true)) {
+                "La verificación SHA-256 falló para $name. Vuelve a ejecutar la compilación."
             }
-
-            val bytes = temp.readBytes()
-            val target = "/etc/resolv.conf".toByteArray(Charsets.US_ASCII)
-            val replacement = "//proc/self/fd/0".toByteArray(Charsets.US_ASCII)
-            check(target.size == replacement.size) { "Longitud de parche DNS no válida." }
-
-            var patched = 0
-            var index = 0
-            while (index <= bytes.size - target.size) {
-                var match = true
-                for (offset in target.indices) {
-                    if (bytes[index + offset] != target[offset]) {
-                        match = false
-                        break
-                    }
-                }
-                if (match) {
-                    for (offset in replacement.indices) bytes[index + offset] = replacement[offset]
-                    patched++
-                    index += target.size
-                } else {
-                    index++
-                }
-            }
-            check(patched > 0) { "No se encontró la ruta DNS esperada dentro de $asset." }
-            destination.writeBytes(bytes)
-            destination.setExecutable(true, false)
-            temp.delete()
+            if (destination.exists()) destination.delete()
+            check(temp.renameTo(destination)) { "No se pudo instalar $name en el directorio de compilación." }
         }
+
+        downloadVerified("ngrok-java-$ngrokSdkVersion.jar", ngrokJarFile.get().asFile)
+        downloadVerified("libngrok_java.so", File(nativeDirectory, "libngrok_java.so"))
     }
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(prepareCloudflared)
+    dependsOn(prepareNgrokSdk)
 }
 
 dependencies {
+    implementation(files(ngrokJarFile))
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.core:core-ktx:1.15.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
