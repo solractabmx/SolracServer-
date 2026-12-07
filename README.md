@@ -2,14 +2,15 @@
 
 Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
-## Versión 0.6.4
+## Versión 0.6.5
 
 - Interfaz con cinco secciones: Sitio, Archivos, Enlaces, Estadísticas y Ajustes.
 - Selector de carpetas y selector múltiple de archivos de Android.
 - Servidor HTTP local con contraseña para el panel privado.
 - Explorador web con navegación por subcarpetas y descarga de archivos.
-- Administrador de archivos desde el panel web: crear carpetas, renombrar archivos/carpetas y eliminar archivos o carpetas vacías.
-- Las carpetas no vacías no se pueden eliminar hasta vaciar su contenido; las acciones requieren sesión autenticada y respetan los permisos del proveedor Android.
+- Administrador de archivos desde el panel web: crear carpetas, renombrar, mover archivos entre carpetas y eliminar elementos.
+- Selección múltiple para eliminar varios elementos; las carpetas no vacías se omiten. Las acciones requieren sesión autenticada y respetan los permisos del proveedor Android.
+- El movimiento de archivos copia el contenido al destino y después elimina el original; si falla la copia, se conserva el original. En esta versión no se mueven carpetas.
 - Carga de archivos desde el panel web mediante formulario multipart autenticado.
 - Los archivos se guardan en la carpeta compartida seleccionada; si no permite escritura, la carga informa el error.
 - Evita sobrescribir archivos: genera un nombre alternativo cuando ya existe uno igual.
@@ -18,7 +19,7 @@ Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
 ## Limitaciones actuales
 
-- La administración de archivos se realiza desde el panel web; no hay operaciones por lotes ni eliminación recursiva de carpetas.
+- La administración de archivos se realiza desde el panel web; la selección múltiple solo elimina archivos y carpetas vacías. No hay eliminación recursiva ni movimiento de carpetas.
 
 - La carga desde navegador está implementada para un archivo por envío y todavía no tiene barra de progreso.
 - Los enlaces se generan al iniciar el servidor y dejan de funcionar al detenerlo o reiniciarlo.
