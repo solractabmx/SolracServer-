@@ -17,8 +17,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.view.Gravity
+import android.text.InputType
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -144,12 +146,12 @@ class MainActivity : Activity() {
         card {
             addView(label("PUBLICACIÓN WEB", 12f, orange, true))
             addView(label("Tu página web, alojada desde tu teléfono.", 19f, ink, true))
-            addView(label("El servidor y sus archivos ahora pueden publicarse temporalmente por HTTPS mediante Cloudflare Quick Tunnel.", 14f, muted, false))
+            addView(label("El servidor y los archivos compartidos pueden publicarse mediante una dirección HTTPS de ngrok.", 14f, muted, false))
             addView(actionButton("Seleccionar carpeta del sitio") { chooseFolder() })
             addView(label("La dirección pública se genera al iniciar el servidor y se detiene al apagarlo.", 13f, muted, false))
         }
         card {
-            addView(label("Cloudflare Quick Tunnel", 17f, ink, true))
+            addView(label("Túnel ngrok", 17f, ink, true))
             addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, true))
             val publicUrl = ServerForegroundService.activeTunnelUrl
             addView(label(publicUrl ?: "La URL pública aparecerá aquí cuando Cloudflare conecte.", 13f, if (publicUrl != null) ink else muted, publicUrl != null))
@@ -159,7 +161,7 @@ class MainActivity : Activity() {
                     clipboard.setPrimaryClip(ClipData.newPlainText("URL pública SolracServer", publicUrl))
                 })
             }
-            addView(label("La primera conexión descarga y verifica el ejecutable oficial de Cloudflare. Puede tardar según tu conexión.", 12f, muted, false))
+            addView(label("El túnel se conecta usando el SDK integrado para Android ARM64.", 12f, muted, false))
         }
         card {
             addView(label("Servidor local", 17f, ink, true))
@@ -170,7 +172,7 @@ class MainActivity : Activity() {
         }
         card {
             addView(label("Seguridad", 16f, ink, true))
-            addView(label("El Quick Tunnel publica temporalmente el servidor mediante HTTPS. Cualquiera que tenga la URL podrá abrir el panel; los enlaces compartidos seguirán sujetos a sus tokens.", 13f, muted, false))
+            addView(label("ngrok publica temporalmente el servidor mediante HTTPS. Cualquiera que tenga la URL podrá abrir el panel; los enlaces compartidos seguirán sujetos a sus tokens.", 13f, muted, false))
         }
     }
 
@@ -229,7 +231,7 @@ class MainActivity : Activity() {
         sectionTitle("Enlaces compartidos")
         card {
             addView(label("Administrar enlaces", 18f, ink, true))
-            addView(label("Los enlaces usan la URL pública de Cloudflare cuando el túnel está conectado; de lo contrario usan tu dirección local. Puedes revocar cualquier enlace.", 13f, muted, false))
+            addView(label("Los enlaces usan la URL pública de ngrok cuando el túnel está conectado; de lo contrario usan tu dirección local. Puedes revocar cualquier enlace.", 13f, muted, false))
             val activeServer = server
             val links = activeServer?.getShareLinks().orEmpty()
             if (activeServer?.isAlive != true || links.isEmpty()) {
@@ -298,12 +300,73 @@ class MainActivity : Activity() {
             addView(disabledButton("Amarillo y naranja · Temas próximamente"))
         }
         card {
+            addView(label("Túnel ngrok", 18f, ink, true))
+            addView(label("Authtoken de ngrok", 13f, muted, true))
+            val tokenInput = EditText(this@MainActivity).apply {
+                hint = "Pega aquí tu Authtoken"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+                textSize = 14f
+            }
+            addView(tokenInput)
+            addView(label(
+                if (NgrokTokenStore.hasToken(this@MainActivity)) "Authtoken guardado de forma cifrada en este teléfono." else "Todavía no hay un Authtoken configurado.",
+                12f, muted, false
+            ))
+            addView(actionButton("Guardar Authtoken") {
+                val token = tokenInput.text.toString().trim()
+                if (token.isBlank()) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage("Pega tu Authtoken de ngrok antes de guardarlo.")
+                        .setPositiveButton("Aceptar", null)
+                        .show()
+                } else {
+                    try {
+                        NgrokTokenStore.save(this@MainActivity, token)
+                        tokenInput.text?.clear()
+                        if (server?.isAlive == true) {
+                            val restart = Intent(this@MainActivity, ServerForegroundService::class.java)
+                                .setAction(ServerForegroundService.ACTION_RESTART_TUNNEL)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(restart) else startService(restart)
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setMessage("Authtoken guardado de forma cifrada. ${if (server?.isAlive == true) "Se está reiniciando el túnel." else "Se usará al iniciar el servidor."}")
+                            .setPositiveButton("Aceptar", null)
+                            .show()
+                        refreshCurrentTab()
+                    } catch (error: Exception) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setMessage("No se pudo guardar el Authtoken: ${error.message ?: "error"}")
+                            .setPositiveButton("Aceptar", null)
+                            .show()
+                    }
+                }
+            })
+            addView(actionButton("Eliminar Authtoken guardado") {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Eliminar Authtoken")
+                    .setMessage("El túnel ngrok dejará de conectarse. ¿Continuar?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        NgrokTokenStore.clear(this@MainActivity)
+                        if (server?.isAlive == true) {
+                            val restart = Intent(this@MainActivity, ServerForegroundService::class.java)
+                                .setAction(ServerForegroundService.ACTION_RESTART_TUNNEL)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(restart) else startService(restart)
+                        }
+                        refreshCurrentTab()
+                    }
+                    .show()
+            })
+            addView(label("Proveedor: ngrok Java SDK · Android ARM64", 13f, muted, false))
+            addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, false))
+            addView(label("El Authtoken nunca se guarda en el repositorio ni se muestra nuevamente después de guardarlo.", 12f, muted, false))
+        }
+        card {
             addView(label("Opciones técnicas", 18f, ink, true))
             addView(label("Puerto local: 8080", 14f, muted, false))
             addView(label("Servidor: NanoHTTPD", 14f, muted, false))
-            addView(label("Proveedor de túnel: Cloudflare Quick Tunnel", 14f, muted, false))
-            addView(label("Estado: ${ServerForegroundService.activeTunnelStatus}", 14f, muted, false))
-            addView(label("La URL trycloudflare.com es temporal y cambia al crear un nuevo túnel.", 12f, muted, false))
+            addView(label("Arquitectura nativa: arm64-v8a", 14f, muted, false))
         }
     }
 
