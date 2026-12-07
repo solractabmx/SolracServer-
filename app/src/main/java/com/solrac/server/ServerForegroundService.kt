@@ -14,7 +14,7 @@ import androidx.core.app.ServiceCompat
 
 class ServerForegroundService : Service() {
 
-    private var tunnelManager: CloudflareTunnelManager? = null
+    private var tunnelManager: NgrokTunnelManager? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -37,38 +37,64 @@ class ServerForegroundService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+
             ACTION_START -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS) ?: "Servidor local · puerto 8080"
                 activeAddress = address
-                val notification = buildNotification(address)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceCompat.startForeground(
-                        this,
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-                if (tunnelManager == null) {
-                    tunnelManager = CloudflareTunnelManager(this) { status, url ->
-                        activeTunnelStatus = status
-                        activeTunnelUrl = url
-                        publishTunnelState()
-                        val notificationText = if (url != null) url else status
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, buildNotification(notificationText))
-                    }
-                    tunnelManager?.start()
-                }
+                startAsForeground(address)
+                startNgrokTunnel()
             }
+
+            ACTION_RESTART_TUNNEL -> {
+                tunnelManager?.stop()
+                tunnelManager = null
+                startNgrokTunnel()
+            }
+
             else -> {
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    private fun startAsForeground(address: String) {
+        val notification = buildNotification(address)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun startNgrokTunnel() {
+        val token = NgrokTokenStore.get(this)
+        if (token.isNullOrBlank()) {
+            activeTunnelStatus = "Falta configurar el Authtoken de ngrok en Ajustes."
+            activeTunnelUrl = null
+            publishTunnelState()
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(activeTunnelStatus))
+            return
+        }
+
+        if (tunnelManager == null) {
+            tunnelManager = NgrokTunnelManager(this) { status, url ->
+                activeTunnelStatus = status
+                activeTunnelUrl = url
+                publishTunnelState()
+                val notificationText = url ?: status
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, buildNotification(notificationText))
+            }
+        }
+        tunnelManager?.start(token)
     }
 
     private fun publishTunnelState() {
@@ -94,7 +120,7 @@ class ServerForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(address: String): Notification {
+    private fun buildNotification(detail: String): Notification {
         val stopIntent = Intent(this, ServerForegroundService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
             this, 100, stopIntent,
@@ -110,8 +136,8 @@ class ServerForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("SolracServer · EN LÍNEA")
-            .setContentText(address)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$address\nServidor y túnel Cloudflare activos cuando corresponda."))
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Servidor local en puerto 8080\n$detail"))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -140,26 +166,18 @@ class ServerForegroundService : Service() {
     companion object {
         const val ACTION_START = "com.solrac.server.action.START_SERVER"
         const val ACTION_STOP = "com.solrac.server.action.STOP_SERVER"
+        const val ACTION_RESTART_TUNNEL = "com.solrac.server.action.RESTART_TUNNEL"
         const val ACTION_TUNNEL_UPDATE = "com.solrac.server.action.TUNNEL_UPDATE"
         const val EXTRA_ADDRESS = "server_address"
         const val EXTRA_TUNNEL_STATUS = "tunnel_status"
         const val EXTRA_TUNNEL_URL = "tunnel_url"
-        private const val CHANNEL_ID = "solracserver_status_v2"
+        private const val CHANNEL_ID = "solracserver_status_v3"
         private const val NOTIFICATION_ID = 8080
 
-        @Volatile
-        var activeServer: LocalHttpServer? = null
-
-        @Volatile
-        var activeTunnelStatus: String = "Detenido"
-
-        @Volatile
-        var activeTunnelUrl: String? = null
-
-        @Volatile
-        var activeAddress: String? = null
-
-        @Volatile
-        var activePassword: String? = null
+        @Volatile var activeServer: LocalHttpServer? = null
+        @Volatile var activeTunnelStatus: String = "Detenido"
+        @Volatile var activeTunnelUrl: String? = null
+        @Volatile var activeAddress: String? = null
+        @Volatile var activePassword: String? = null
     }
 }
