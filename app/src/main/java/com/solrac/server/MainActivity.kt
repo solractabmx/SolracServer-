@@ -187,7 +187,7 @@ class MainActivity : Activity() {
                 addView(label("Para modificar esta lista, primero detén el servidor. Los enlaces de la sesión actual permanecerán activos hasta detenerlo.", 12f, muted, false))
             }
             selectedFileUris.toList().forEach { uri ->
-                val fileRow = LinearLayout(this).apply {
+                val fileRow = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
