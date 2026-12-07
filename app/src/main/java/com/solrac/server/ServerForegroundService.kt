@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 
 class ServerForegroundService : Service() {
 
@@ -38,7 +40,17 @@ class ServerForegroundService : Service() {
             ACTION_START -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS) ?: "Servidor local · puerto 8080"
                 activeAddress = address
-                startForeground(NOTIFICATION_ID, buildNotification(address))
+                val notification = buildNotification(address)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceCompat.startForeground(
+                        this,
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
                 if (tunnelManager == null) {
                     tunnelManager = CloudflareTunnelManager(this) { status, url ->
                         activeTunnelStatus = status
@@ -73,7 +85,7 @@ class ServerForegroundService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Estado del servidor",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Muestra cuando SolracServer está funcionando"
                 setShowBadge(false)
@@ -101,7 +113,9 @@ class ServerForegroundService : Service() {
             .setContentText(address)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$address\nServidor y túnel Cloudflare activos cuando corresponda."))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPendingIntent)
@@ -130,7 +144,7 @@ class ServerForegroundService : Service() {
         const val EXTRA_ADDRESS = "server_address"
         const val EXTRA_TUNNEL_STATUS = "tunnel_status"
         const val EXTRA_TUNNEL_URL = "tunnel_url"
-        private const val CHANNEL_ID = "solracserver_status"
+        private const val CHANNEL_ID = "solracserver_status_v2"
         private const val NOTIFICATION_ID = 8080
 
         @Volatile
