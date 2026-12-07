@@ -356,12 +356,12 @@ class MainActivity : Activity() {
     }
 
     private fun addressView(): TextView {
-        addressText = label("Dirección: —", 13f, muted, false)
+        addressText = label("Dirección: ${ServerForegroundService.activeAddress ?: "—"}", 13f, muted, false)
         return addressText
     }
 
     private fun passwordView(): TextView {
-        passwordText = label("Contraseña: —", 13f, muted, false)
+        passwordText = label("Contraseña: ${ServerForegroundService.activePassword ?: "—"}", 13f, muted, false)
         return passwordText
     }
 
@@ -489,6 +489,8 @@ class MainActivity : Activity() {
             newServer.start()
             ServerForegroundService.activeServer = newServer
             val address = "http://${findLocalIpv4()}:8080"
+            ServerForegroundService.activeAddress = address
+            ServerForegroundService.activePassword = password
             val serviceIntent = Intent(this, ServerForegroundService::class.java)
                 .setAction(ServerForegroundService.ACTION_START)
                 .putExtra(ServerForegroundService.EXTRA_ADDRESS, address)
