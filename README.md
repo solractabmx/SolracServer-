@@ -2,12 +2,14 @@
 
 Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 
-## Versión 0.6.3
+## Versión 0.6.4
 
 - Interfaz con cinco secciones: Sitio, Archivos, Enlaces, Estadísticas y Ajustes.
 - Selector de carpetas y selector múltiple de archivos de Android.
 - Servidor HTTP local con contraseña para el panel privado.
 - Explorador web con navegación por subcarpetas y descarga de archivos.
+- Administrador de archivos desde el panel web: crear carpetas, renombrar archivos/carpetas y eliminar archivos o carpetas vacías.
+- Las carpetas no vacías no se pueden eliminar hasta vaciar su contenido; las acciones requieren sesión autenticada y respetan los permisos del proveedor Android.
 - Carga de archivos desde el panel web mediante formulario multipart autenticado.
 - Los archivos se guardan en la carpeta compartida seleccionada; si no permite escritura, la carga informa el error.
 - Evita sobrescribir archivos: genera un nombre alternativo cuando ya existe uno igual.
@@ -15,6 +17,8 @@ Servidor de archivos local para Android, desarrollado principalmente en Kotlin.
 - Estadísticas de sesión: visitas, descargas iniciadas, bytes estimados y enlaces activos.
 
 ## Limitaciones actuales
+
+- La administración de archivos se realiza desde el panel web; no hay operaciones por lotes ni eliminación recursiva de carpetas.
 
 - La carga desde navegador está implementada para un archivo por envío y todavía no tiene barra de progreso.
 - Los enlaces se generan al iniciar el servidor y dejan de funcionar al detenerlo o reiniciarlo.
