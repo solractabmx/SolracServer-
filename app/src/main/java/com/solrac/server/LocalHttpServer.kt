@@ -59,6 +59,8 @@ class LocalHttpServer(
             session.uri == "/mkdir" && session.method == Method.POST -> handleCreateFolder(session)
             session.uri == "/rename" && session.method == Method.POST -> handleRename(session)
             session.uri == "/delete" && session.method == Method.POST -> handleDelete(session)
+            session.uri == "/batch-delete" && session.method == Method.POST -> handleBatchDelete(session)
+            session.uri == "/move" && session.method == Method.POST -> handleMove(session)
             session.uri.startsWith("/share/") -> handlePublicShare(session)
             session.uri == "/download" -> handleDownload(session)
             session.uri == "/" || session.uri == "/browse" ->
@@ -152,6 +154,77 @@ class LocalHttpServer(
         return actionResult(if (deleted) "Elemento eliminado" else "No se pudo eliminar. Comprueba permisos.", parentPath)
     }
 
+    private fun decodeFormValues(body: String): Map<String, List<String>> =
+        body.split("&").mapNotNull { part ->
+            val pieces = part.split("=", limit = 2)
+            if (pieces.size != 2) null else
+                URLDecoder.decode(pieces[0], "UTF-8") to URLDecoder.decode(pieces[1], "UTF-8")
+        }.groupBy({ it.first }, { it.second })
+
+    private fun handleBatchDelete(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
+        val body = HashMap<String, String>()
+        session.parseBody(body)
+        val selected = decodeFormValues(body["postData"].orEmpty())["selected"].orEmpty().distinct()
+        if (selected.isEmpty()) return actionResult("No seleccionaste elementos", "")
+        var deleted = 0
+        var skipped = 0
+        selected.forEach { targetPath ->
+            val parts = targetPath.split('/').filter { it.isNotBlank() }
+            val name = parts.lastOrNull()
+            if (name == null) skipped++ else {
+                val parent = resolvePath(parts.dropLast(1).joinToString("/"))
+                val item = parent?.findFile(name)
+                if (item != null && (!item.isDirectory || item.listFiles().isEmpty()) && item.delete()) deleted++ else skipped++
+            }
+        }
+        return actionResult("Eliminados: $deleted · Omitidos: $skipped (carpetas no vacías o elementos sin permiso)", "")
+    }
+
+    private fun handleMove(session: IHTTPSession): Response {
+        if (!isAuthenticated(session)) return loginPage("Inicia sesión para continuar")
+        val form = readPostForm(session)
+        val sourcePath = form["path"].orEmpty()
+        val destinationPath = form["destination"].orEmpty()
+        val parts = sourcePath.split('/').filter { it.isNotBlank() }
+        val sourceName = parts.lastOrNull() ?: return actionResult("Ruta de origen no válida", "")
+        val sourceParent = resolvePath(parts.dropLast(1).joinToString("/")) ?: return actionResult("Carpeta de origen no encontrada", "")
+        val source = sourceParent.findFile(sourceName) ?: return actionResult("Archivo de origen no encontrado", "")
+        if (!source.isFile || !source.canRead()) return actionResult("Por seguridad, esta versión solo permite mover archivos, no carpetas", parts.dropLast(1).joinToString("/"))
+        val destination = resolvePath(destinationPath) ?: return actionResult("La carpeta de destino no existe", "")
+        if (!destination.isDirectory || !destination.canWrite()) return actionResult("La carpeta de destino no permite escritura", destinationPath)
+        if (destination.uri == sourceParent.uri) return actionResult("El archivo ya está en esa carpeta", parts.dropLast(1).joinToString("/"))
+        val name = safeEntryName(source.name ?: sourceName).ifBlank { "archivo" }
+        val mime = source.type ?: getMimeTypeForFile(name)
+        val target = destination.createFile(mime, uniqueNameIn(destination, name))
+            ?: return actionResult("No se pudo crear el archivo en el destino", destinationPath)
+        try {
+            val input = contentResolver.openInputStream(source.uri) ?: throw IllegalStateException("No se pudo leer el archivo original")
+            val output = contentResolver.openOutputStream(target.uri, "w") ?: throw IllegalStateException("No se pudo escribir en el destino")
+            input.use { inStream -> output.use { outStream -> inStream.copyTo(outStream) } }
+            if (!source.delete()) {
+                target.delete()
+                return actionResult("Se copió el archivo, pero no se pudo borrar el original. Se canceló el movimiento.", destinationPath)
+            }
+        } catch (error: Exception) {
+            target.delete()
+            return actionResult("No se pudo mover: " + escapeHtml(error.message ?: "error de lectura/escritura"), destinationPath)
+        }
+        return actionResult("Archivo movido correctamente", destinationPath)
+    }
+
+    private fun uniqueNameIn(directory: DocumentFile, requestedName: String): String {
+        var candidate = requestedName
+        var suffix = 1
+        while (directory.findFile(candidate) != null && suffix < 1000) {
+            val dot = requestedName.lastIndexOf(".")
+            candidate = if (dot > 0) requestedName.substring(0, dot) + " (" + suffix + ")" + requestedName.substring(dot)
+            else "$requestedName ($suffix)"
+            suffix++
+        }
+        return candidate
+    }
+
     private fun createUniqueFile(requestedName: String, mime: String): DocumentFile? {
         var candidate = requestedName
         var suffix = 1
@@ -225,8 +298,10 @@ class LocalHttpServer(
             val kind = if (item.isDirectory) "Carpeta" else formatSize(item.length())
             val openLink = if (item.isDirectory) "<a class=\"download\" href=\"/browse?path=$encodedPath\">Abrir</a>" else "<a class=\"download\" href=\"/download?path=$encodedPath\">Descargar</a>"
             val renameForm = "<form class=\"inline-action\" method=\"post\" action=\"/rename\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><input name=\"name\" placeholder=\"Nuevo nombre\" maxlength=\"100\" required><button type=\"submit\">Renombrar</button></form>"
-            val deleteForm = if (item.isDirectory && item.listFiles().isNotEmpty()) "<span class=\"hint\">Vacía para eliminar</span>" else "<form class=\"inline-action\" method=\"post\" action=\"/delete\" onsubmit=\"return confirm(\'¿Eliminar este elemento?\')\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><button class=\"danger\" type=\"submit\">Eliminar</button></form>"
-            "<div class=\"item\"><span>" + (if (item.isDirectory) "📁 " else "📄 ") + escapeHtml(name) + "</span><small>" + kind + "</small>" + openLink + renameForm + deleteForm + "</div>"
+            val checkbox = "<input class=\"pick\" type=\"checkbox\" name=\"selected\" form=\"bulkDeleteForm\" value=\"" + escapeHtml(relativePath) + "\">"
+            val deleteForm = if (item.isDirectory && item.listFiles().isNotEmpty()) "<span class=\"hint\">Vacía para eliminar</span>" else "<form class=\"inline-action\" method=\"post\" action=\"/delete\" onsubmit=\"return confirm('¿Eliminar este elemento?')\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><button class=\"danger\" type=\"submit\">Eliminar</button></form>"
+            val moveForm = if (item.isFile) "<form class=\"inline-action move-action\" method=\"post\" action=\"/move\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(relativePath) + "\"><input name=\"destination\" placeholder=\"Carpeta destino (vacío = raíz)\"><button type=\"submit\">Mover</button></form>" else "<span class=\"hint\">Mover carpetas próximamente</span>"
+            "<div class=\"item\">" + checkbox + "<span>" + (if (item.isDirectory) "📁 " else "📄 ") + escapeHtml(name) + "</span><small>" + kind + "</small>" + openLink + renameForm + moveForm + deleteForm + "</div>"
         }
         val createFolderForm = "<form class=\"upload\" method=\"post\" action=\"/mkdir\"><input type=\"hidden\" name=\"path\" value=\"" + escapeHtml(path) + "\"><label for=\"folderName\">Crear carpeta en esta ubicación</label><input id=\"folderName\" name=\"name\" maxlength=\"100\" placeholder=\"Nombre de la carpeta\" required><button type=\"submit\">Crear carpeta</button></form>"
         val parentPath = path.trim('/').split('/').dropLast(1).filter { it.isNotBlank() }.joinToString("/")
@@ -251,6 +326,10 @@ class LocalHttpServer(
             <p class="location">📂 ${escapeHtml(sharedDirectory.name ?: "Carpeta compartida")}${if (path.isBlank()) "" else " / ${escapeHtml(path)}"}</p>
             $parentLink
             $createFolderForm
+            <form id="bulkDeleteForm" class="upload" method="post" action="/batch-delete" onsubmit="return confirm('¿Eliminar los elementos seleccionados? Las carpetas no vacías se omitirán.')">
+              <b>Acciones múltiples</b><p>Marca los elementos que quieras eliminar en esta carpeta.</p>
+              <button class="danger" type="submit">Eliminar seleccionados</button>
+            </form>
             <section class="items">$rows</section>
             <h2>Enlaces individuales</h2><section class="items">$sharedLinks</section>
             <h2>Actividad de enlaces</h2>$stats
@@ -317,7 +396,7 @@ class LocalHttpServer(
         .upload{margin:18px 0;padding:16px;background:#172337;border:1px solid #263449;border-radius:12px}.upload label{display:block;font-weight:650}
         button{width:100%;cursor:pointer}.error{color:#fca5a5;min-height:20px}
         .inline-action{display:flex;gap:5px;align-items:center;max-width:240px}.inline-action input{min-width:70px;margin:0;padding:8px;font-size:12px}.inline-action button{width:auto;padding:8px;font-size:12px;white-space:nowrap}
-        .danger{background:#991b1b}.hint{font-size:11px;color:#fbbf24;max-width:100px}.item{flex-wrap:wrap}
+        .danger{background:#991b1b}.hint{font-size:11px;color:#fbbf24;max-width:100px}.item{flex-wrap:wrap}.pick{width:22px;margin:0;flex:0 0 22px}.move-action{min-width:220px}.move-action input{flex:1}
         </style></head><body>$content</body></html>
         """.trimIndent()
     )
