@@ -53,10 +53,30 @@ jobs:
 
       - name: Build Android ARM64 native library
         working-directory: /tmp/ngrok-java
+        env:
+          ANDROID_NDK: /usr/local/lib/android/sdk/ndk/27.2.12479018
         run: |
-          chmod +x scripts/build-android-arm64.sh
-          ./scripts/build-android-arm64.sh
-          mvn -pl ngrok-java -DskipTests package
+          set -euxo pipefail
+          TOOLCHAIN="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CLANG="$TOOLCHAIN/aarch64-linux-android21-clang"
+          CLANGXX="$TOOLCHAIN/aarch64-linux-android21-clang++"
+          AR="$TOOLCHAIN/llvm-ar"
+          RANLIB="$TOOLCHAIN/llvm-ranlib"
+          test -x "$CLANG"
+          mkdir -p ngrok-java-native/.cargo
+          printf '[target.aarch64-linux-android]\nlinker = "%s"\n' "$CLANG" > ngrok-java-native/.cargo/config.toml
+          export CC_aarch64_linux_android="$CLANG"
+          export CXX_aarch64_linux_android="$CLANGXX"
+          export AR_aarch64_linux_android="$AR"
+          export RANLIB_aarch64_linux_android="$RANLIB"
+          cd ngrok-java-native
+          cargo clean
+          cd ..
+          mvn compile -pl ngrok-java-native --also-make
+          cd ngrok-java-native
+          cargo build --release --target aarch64-linux-android
+          test -s target/aarch64-linux-android/release/libngrok_java.so
+          file target/aarch64-linux-android/release/libngrok_java.so
 
       - name: Prepare verified SDK assets
         run: |
