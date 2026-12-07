@@ -11,6 +11,7 @@ val ngrokSdkVersion = "1.2.0-SNAPSHOT"
 val ngrokGeneratedDir = layout.buildDirectory.dir("generated/ngrok")
 val ngrokNativeDir = ngrokGeneratedDir.map { it.dir("jniLibs") }
 val ngrokJarFile = ngrokGeneratedDir.map { it.file("ngrok-java-$ngrokSdkVersion.jar") }
+val ngrokJar = ngrokJarFile.get().asFile
 
 android {
     namespace = "com.solrac.server"
@@ -89,8 +90,16 @@ tasks.named("preBuild").configure {
     dependsOn(prepareNgrokSdk)
 }
 
+// CodeAssist and some Android build frontends do not always propagate preBuild
+// ordering to Kotlin compilation. Make the generated SDK an explicit prerequisite.
+tasks.configureEach {
+    if (name.startsWith("compile") && (name.endsWith("Kotlin") || name.endsWith("JavaWithJavac"))) {
+        dependsOn(prepareNgrokSdk)
+    }
+}
+
 dependencies {
-    implementation(files(ngrokJarFile))
+    implementation(files(ngrokJar))
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.core:core-ktx:1.15.0")
