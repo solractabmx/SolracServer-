@@ -80,6 +80,8 @@ jobs:
           cd ..
           mvn -pl ngrok-java -DskipTests package
           test -s ngrok-java/target/ngrok-java-1.2.0-SNAPSHOT.jar
+          jar tf ngrok-java/target/ngrok-java-1.2.0-SNAPSHOT.jar | grep -Fx "com/ngrok/Session.class"
+          jar tf ngrok-java/target/ngrok-java-1.2.0-SNAPSHOT.jar | grep -Fx "com/ngrok/Forwarder.class"
 
       - name: Prepare verified SDK assets
         run: |
