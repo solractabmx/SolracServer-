@@ -12,6 +12,8 @@ import androidx.core.app.NotificationCompat
 
 class ServerForegroundService : Service() {
 
+    private var tunnelManager: CloudflareTunnelManager? = null
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
@@ -20,8 +22,13 @@ class ServerForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                tunnelManager?.stop()
+                tunnelManager = null
+                activeTunnelStatus = "Detenido"
+                activeTunnelUrl = null
                 activeServer?.stop()
                 activeServer = null
+                publishTunnelState()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -29,6 +36,17 @@ class ServerForegroundService : Service() {
             ACTION_START -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS) ?: "Servidor local · puerto 8080"
                 startForeground(NOTIFICATION_ID, buildNotification(address))
+                if (tunnelManager == null) {
+                    tunnelManager = CloudflareTunnelManager(this) { status, url ->
+                        activeTunnelStatus = status
+                        activeTunnelUrl = url
+                        publishTunnelState()
+                        val notificationText = if (url != null) url else status
+                        getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, buildNotification(notificationText))
+                    }
+                    tunnelManager?.start()
+                }
             }
             else -> {
                 stopSelf()
@@ -36,6 +54,15 @@ class ServerForegroundService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun publishTunnelState() {
+        sendBroadcast(
+            Intent(ACTION_TUNNEL_UPDATE)
+                .setPackage(packageName)
+                .putExtra(EXTRA_TUNNEL_STATUS, activeTunnelStatus)
+                .putExtra(EXTRA_TUNNEL_URL, activeTunnelUrl)
+        )
     }
 
     private fun createNotificationChannel() {
@@ -69,7 +96,7 @@ class ServerForegroundService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("SolracServer · EN LÍNEA")
             .setContentText(address)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$address\nTu servidor está activo y compartiendo archivos."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$address\nServidor y túnel Cloudflare activos cuando corresponda."))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
@@ -82,19 +109,32 @@ class ServerForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        tunnelManager?.stop()
+        tunnelManager = null
         activeServer?.stop()
         activeServer = null
+        activeTunnelStatus = "Detenido"
+        activeTunnelUrl = null
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_START = "com.solrac.server.action.START_SERVER"
         const val ACTION_STOP = "com.solrac.server.action.STOP_SERVER"
+        const val ACTION_TUNNEL_UPDATE = "com.solrac.server.action.TUNNEL_UPDATE"
         const val EXTRA_ADDRESS = "server_address"
+        const val EXTRA_TUNNEL_STATUS = "tunnel_status"
+        const val EXTRA_TUNNEL_URL = "tunnel_url"
         private const val CHANNEL_ID = "solracserver_status"
         private const val NOTIFICATION_ID = 8080
 
         @Volatile
         var activeServer: LocalHttpServer? = null
+
+        @Volatile
+        var activeTunnelStatus: String = "Detenido"
+
+        @Volatile
+        var activeTunnelUrl: String? = null
     }
 }
