@@ -418,7 +418,7 @@ class MainActivity : Activity() {
 
     private fun toggleServer() {
         if (server?.isAlive == true) {
-            stopService(Intent(this, ServerForegroundService::class.java).setAction(ServerForegroundService.ACTION_STOP))
+            startService(Intent(this, ServerForegroundService::class.java).setAction(ServerForegroundService.ACTION_STOP))
             server = null
             refreshCurrentTab()
             return
