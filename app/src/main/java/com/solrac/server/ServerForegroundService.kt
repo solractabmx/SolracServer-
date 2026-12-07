@@ -66,7 +66,7 @@ class ServerForegroundService : Service() {
             )
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("SolracServer · EN LÍNEA")
             .setContentText(address)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$address\nTu servidor está activo y compartiendo archivos."))
@@ -82,6 +82,8 @@ class ServerForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        activeServer?.stop()
+        activeServer = null
         super.onDestroy()
     }
 
