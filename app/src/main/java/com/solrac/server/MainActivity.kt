@@ -2,6 +2,8 @@ package com.solrac.server
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.os.Build
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.ClipboardManager
 import android.content.ClipData
@@ -46,6 +48,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+        }
+        server = ServerForegroundService.activeServer
         selectedTreeUri = getPreferences(MODE_PRIVATE).getString(KEY_TREE_URI, null)?.let(Uri::parse)
         selectedFileUris.addAll(getPreferences(MODE_PRIVATE).getStringSet(KEY_FILE_URIS, emptySet()).orEmpty().mapNotNull {
             runCatching { Uri.parse(it) }.getOrNull()
@@ -411,19 +418,31 @@ class MainActivity : Activity() {
 
     private fun toggleServer() {
         if (server?.isAlive == true) {
-            server?.stop()
+            stopService(Intent(this, ServerForegroundService::class.java).setAction(ServerForegroundService.ACTION_STOP))
             server = null
             refreshCurrentTab()
             return
         }
         val password = (100000 + SecureRandom().nextInt(900000)).toString()
         try {
-            server = LocalHttpServer(8080, getSharedRoot(), contentResolver, password, selectedFileUris.toList()).also { it.start() }
+            val newServer = LocalHttpServer(8080, getSharedRoot(), contentResolver, password, selectedFileUris.toList())
+            newServer.start()
+            ServerForegroundService.activeServer = newServer
+            val address = "http://${findLocalIpv4()}:8080"
+            val serviceIntent = Intent(this, ServerForegroundService::class.java)
+                .setAction(ServerForegroundService.ACTION_START)
+                .putExtra(ServerForegroundService.EXTRA_ADDRESS, address)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+            server = newServer
             refreshCurrentTab()
-            addressText.text = "Dirección: http://${findLocalIpv4()}:8080"
+            addressText.text = "Dirección: $address"
             passwordText.text = "Contraseña: $password"
         } catch (error: Exception) {
+            ServerForegroundService.activeServer?.stop()
+            ServerForegroundService.activeServer = null
             server = null
+            stopService(Intent(this, ServerForegroundService::class.java))
             statusServerMessage("No se pudo iniciar: ${error.message ?: "error desconocido"}")
             refreshCurrentTab()
         }
@@ -443,13 +462,19 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    override fun onResume() {
+        super.onResume()
+        server = ServerForegroundService.activeServer
+        if (::serverStatus.isInitialized && currentTab == TAB_SITE) refreshCurrentTab()
+    }
+
     override fun onDestroy() {
-        server?.stop()
-        server = null
+        // El servidor pertenece al servicio en primer plano y no se detiene al cerrar esta pantalla.
         super.onDestroy()
     }
 
     companion object {
+        private const val REQUEST_NOTIFICATIONS = 4101
         private const val REQUEST_FOLDER = 4102
         private const val REQUEST_FILES = 4103
         private const val KEY_TREE_URI = "shared_tree_uri"
