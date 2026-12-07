@@ -51,10 +51,17 @@ class CloudflareTunnelManager(
         try {
             publish("Preparando Cloudflare…", null)
 
-            val binary = File(appContext.applicationInfo.nativeLibraryDir, "libcloudflared.so")
-            if (!binary.exists()) {
+            val nativeDir = File(appContext.applicationInfo.nativeLibraryDir)
+            val binary = sequenceOf(
+                File(nativeDir, "libcloudflared.so"),
+                File(appContext.applicationInfo.dataDir, "lib/libcloudflared.so")
+            ).firstOrNull { it.isFile && it.length() > 1024L }
+
+            if (binary == null) {
+                val files = nativeDir.listFiles()?.joinToString { it.name } ?: "(vacío o inaccesible)"
+                val abis = android.os.Build.SUPPORTED_ABIS.joinToString()
                 throw IllegalStateException(
-                    "No se encontró cloudflared para esta arquitectura. Vuelve a compilar y sincronizar el proyecto."
+                    "No se encontró el ejecutable. ABI: $abis. Carpeta nativa: ${nativeDir.absolutePath}. Archivos detectados: $files. Comprueba que Gradle haya empaquetado jniLibs y reinstala el APK."
                 )
             }
             if (!binary.canExecute()) {
