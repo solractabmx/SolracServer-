@@ -77,6 +77,9 @@ jobs:
           cargo build --release --target aarch64-linux-android
           test -s target/aarch64-linux-android/release/libngrok_java.so
           file target/aarch64-linux-android/release/libngrok_java.so
+          cd ..
+          mvn -pl ngrok-java -DskipTests package
+          test -s ngrok-java/target/ngrok-java-1.2.0-SNAPSHOT.jar
 
       - name: Prepare verified SDK assets
         run: |
